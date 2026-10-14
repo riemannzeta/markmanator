@@ -7,6 +7,10 @@ build/
 .ruff_cache/
 *.egg-info/
 
+# Local credentials.
+.env
+.env.*
+
 # Pipeline data: court documents name private parties; keep them out of git.
 data/
 reports/figures/
