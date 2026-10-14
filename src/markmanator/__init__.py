@@ -1,2 +1,1 @@
-def hello() -> str:
-    return "Hello from markmanator!"
+"""Markmanator: rank competing claim constructions by Bayesian updating."""
