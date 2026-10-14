@@ -74,6 +74,42 @@ def cmd_check_access(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_find_pilot(args: argparse.Namespace) -> int:
+    from markmanator.ingest.courtlistener import CourtListener
+    from markmanator.ingest.pilot import find_pilot
+    from markmanator.ingest.uspto import USPTO
+
+    config = load_config(args.config)
+    cl = CourtListener(config, args.raw, max_wait=args.max_wait)
+    uspto = USPTO(config, args.raw, max_wait=args.max_wait)
+    result = find_pilot(cl, uspto, config)
+    if not result.cases.empty:
+        tbl.write(result.cases, "cases", args.out)
+    frames = {"pilot_documents": result.documents, "pilot_patents": result.patents}
+    frames["pilot_screen"] = result.screen
+    manifest = {
+        "command": "find-pilot",
+        "created": datetime.now(UTC).isoformat(timespec="seconds"),
+        "markmanator_version": version("markmanator"),
+        "config_hash": config.hash,
+        "config_source": config.source,
+        "courtlistener_requests": cl.api.requests_made,
+        "courtlistener_remaining": cl.limiter.remaining(),
+        "uspto_requests": uspto.client.requests_made,
+        "cases": len(result.cases),
+        "target_cases": config["pilot"]["target_cases"],
+    }
+    _write_outputs(args.out, frames, manifest)
+    pd.set_option("display.width", 160)
+    print(result.screen.to_string(index=False))
+    cols = ["case_id", "case_name", "patent_no", "order_date"]
+    if not result.cases.empty:
+        print(f"\n{len(result.cases)} pilot case(s):")
+        print(result.cases[cols].to_string(index=False))
+    print(f"\nCourtListener requests left: {manifest['courtlistener_remaining']}")
+    return 0 if len(result.cases) >= config["pilot"]["target_cases"] else 1
+
+
 def cmd_aggregate(args: argparse.Namespace) -> int:
     from markmanator.aggregate import aggregate
 
@@ -154,6 +190,16 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("check-access", help="probe data sources and credentials").set_defaults(
         func=cmd_check_access
     )
+
+    p = sub.add_parser(
+        "find-pilot", help="find pilot cases with a free statement, order, and patent text"
+    )
+    p.add_argument("--raw", type=Path, default=Path("data/raw"), help="download cache")
+    p.add_argument("--out", type=Path, default=Path("data/pilot"))
+    p.add_argument(
+        "--max-wait", type=float, default=900.0, help="longest pause for rate limits, seconds"
+    )
+    p.set_defaults(func=cmd_find_pilot)
 
     p = sub.add_parser("aggregate", help="posteriors and λ sweep from stored tables")
     p.add_argument("--data", type=Path, required=True)
