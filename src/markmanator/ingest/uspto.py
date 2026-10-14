@@ -19,7 +19,6 @@ Raw responses are cached under `raw_dir`, so reruns never refetch.
 from __future__ import annotations
 
 import json
-import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,6 +27,7 @@ from typing import Any
 import httpx
 import pandas as pd
 
+from markmanator.config import secret
 from markmanator.ingest.grant_xml import Grant, parse_grant
 from markmanator.segment.passages import claim_passages, paragraph_passages
 
@@ -75,7 +75,7 @@ class OdpClient:
         raw_dir: str | Path | None = None,
         client: httpx.Client | None = None,
     ) -> None:
-        key = api_key or os.environ.get("USPTO_ODP_API_KEY")
+        key = api_key or secret("USPTO_ODP_API_KEY")
         if not key:
             raise RuntimeError("set USPTO_ODP_API_KEY")
         self.base_url = base_url.rstrip("/") + "/"
@@ -89,7 +89,7 @@ class OdpClient:
     @classmethod
     def from_config(cls, src: dict[str, Any], raw_dir: str | Path | None = None) -> OdpClient:
         return cls(
-            api_key=os.environ.get(src["token_env"]),
+            api_key=secret(src["token_env"]),
             base_url=src["base_url"],
             min_interval_s=src.get("min_interval_s", 1.0),
             raw_dir=raw_dir,

@@ -7,12 +7,11 @@ per page.
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 
 import httpx
 
-from markmanator.config import Config
+from markmanator.config import Config, secret
 
 
 @dataclass(frozen=True)
@@ -42,7 +41,7 @@ def probe_sources(config: Config, timeout: float = 15.0) -> list[Probe]:
         if "base_url" not in src:
             continue
         url = src["base_url"] + src.get("probe_path", "")
-        token = os.environ.get(src["token_env"], "") if src.get("token_env") else ""
+        token = secret(src["token_env"]) if src.get("token_env") else ""
         headers = {}
         if token:
             scheme = src.get("auth_scheme")
@@ -69,7 +68,7 @@ def probe_sources(config: Config, timeout: float = 15.0) -> list[Probe]:
             except httpx.HTTPError as exc:
                 status, verdict = type(exc).__name__, "unreachable: allow this host for downloads"
             results.append(Probe(f"{name} files", host, "n/a", status, verdict))
-    key = os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")
+    key = secret("ANTHROPIC_API_KEY") or secret("ANTHROPIC_AUTH_TOKEN")
     results.append(
         Probe(
             source="anthropic",

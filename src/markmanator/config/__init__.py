@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
@@ -85,3 +86,15 @@ def validate(data: dict[str, Any]) -> None:
                     raise ValueError(f"regime {name}: constraint names unknown channel {ch!r}")
             if op == "=" and not isinstance(right, int | float):
                 raise ValueError(f"regime {name}: '=' needs a number, got {right!r}")
+
+
+def secret(name: str) -> str:
+    """An environment credential, stripped of whitespace and one pair of matching quotes.
+
+    `.env` editors differ on whether `KEY="value"` keeps the quotes; an API
+    would reject a quoted key.
+    """
+    value = os.environ.get(name, "").strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1].strip()
+    return value

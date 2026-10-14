@@ -36,3 +36,15 @@ def test_inadmissible_default_rejected(tmp_path):
     overlay.write_text(yaml.safe_dump({"regimes": {"phillips": {"lambda": {"embodiment": 0.9}}}}))
     with pytest.raises(ValueError, match="violates"):
         Regime.from_config(load_config(overlay), "phillips")
+
+
+def test_secret_strips_quotes_and_whitespace(monkeypatch):
+    from markmanator.config import secret
+
+    for raw in ['"abc123"', "'abc123'", " abc123\n", '"abc123" ']:
+        monkeypatch.setenv("MM_TEST_SECRET", raw)
+        assert secret("MM_TEST_SECRET") == "abc123"
+    monkeypatch.setenv("MM_TEST_SECRET", '"unbalanced')
+    assert secret("MM_TEST_SECRET") == '"unbalanced'
+    monkeypatch.delenv("MM_TEST_SECRET")
+    assert secret("MM_TEST_SECRET") == ""
