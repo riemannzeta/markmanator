@@ -44,6 +44,7 @@ SCHEMAS: dict[str, dict[str, str]] = {
         "text": "string",
         "channel": "string",
         "channel_agreement": "float64",
+        "section": "string",  # spec heading the passage falls under (extends the plan)
     },
     # One row per agent's vote on a passage's channel (extends the plan).
     "channel_votes": {

@@ -129,6 +129,42 @@ def _print_diagnostics(report: dict) -> None:
     print(report["snr"].round(3).to_string(index=False))
 
 
+def cmd_fetch_patent(args: argparse.Namespace) -> int:
+    import httpx
+
+    from markmanator.ingest.uspto import NotFound, OdpClient, patent_passages
+
+    config = load_config(args.config)
+    odp = OdpClient.from_config(config["sources"]["uspto_odp"], raw_dir=args.data / "raw")
+    status = 0
+    for number in args.patent:
+        try:
+            record = odp.patent(number)
+        except NotFound:
+            print(f"{number}: not found in the Open Data Portal")
+            status = 1
+            continue
+        out = args.data / "interim" / "patents" / record.patent_no
+        out.mkdir(parents=True, exist_ok=True)
+        summary = {k: v for k, v in record.__dict__.items() if k != "raw"}
+        (out / "record.json").write_text(json.dumps(summary, indent=2) + "\n")
+        docs = odp.documents(record)
+        docs.to_parquet(out / "documents.parquet", index=False)
+        line = (
+            f"{record.patent_no}: {record.title[:60]!r}, granted {record.grant_date}, "
+            f"{len(docs)} file-wrapper documents"
+        )
+        try:
+            passages = patent_passages(odp.grant(record))
+            tbl.conform(passages, "passages").to_parquet(out / "passages.parquet", index=False)
+            line += f", {len(passages)} passages"
+        except (httpx.HTTPError, NotFound, ValueError) as exc:  # full text is on another host
+            line += f"; full text unavailable ({type(exc).__name__}: {exc})"
+            status = 1
+        print(line)
+    return status
+
+
 def cmd_demo(args: argparse.Namespace) -> int:
     from markmanator.demo import synthetic_tables
 
@@ -168,6 +204,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", type=Path)
     p.add_argument("--regime", default="phillips")
     p.set_defaults(func=cmd_diagnose)
+
+    p = sub.add_parser("fetch-patent", help="fetch a patent's record, full text, and file wrapper")
+    p.add_argument("patent", nargs="+", help="patent number(s), digits only")
+    p.add_argument("--data", type=Path, default=Path("data"))
+    p.set_defaults(func=cmd_fetch_patent)
 
     p = sub.add_parser("demo", help="run the pipeline on a synthetic term")
     p.add_argument("--out", type=Path, default=Path("data/demo"))

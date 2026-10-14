@@ -28,7 +28,8 @@ The demo's term shows the point of the sweep. Ordinary meaning favors the broad 
 | --- | --- | --- |
 | `aggregate --data DIR [--regime R ...]` | candidates, priors, measurements, passages | `DIR/aggregate/`: posteriors, worst-case rivals and flip hyperplanes, win shares, `run.json` |
 | `diagnose --data DIR [--regime R]` | the same, plus channel_votes | `DIR/diagnostics/`: dispersion, paraphrase stability, loops, channel agreement, SNR, `run.json` |
-| `check-access` | configured sources and env credentials | nothing |
+| `check-access` | configured sources, download hosts, and env credentials | nothing |
+| `fetch-patent N [N ...] [--data DIR]` | USPTO Open Data Portal | `DIR/raw/uspto/N/` (cached responses), `DIR/interim/patents/N/`: record, file-wrapper list, passages |
 | `demo [--out DIR]` | nothing | synthetic tables, then both reports |
 
 Every command accepts `--config overlay.yaml`, which overrides the packaged defaults; the resolved configuration's hash goes into each `run.json`.
@@ -37,7 +38,7 @@ Every command accepts `--config overlay.yaml`, which overrides the packaged defa
 
 | Stage (plan) | Module | Status |
 | --- | --- | --- |
-| 1. Ingest | `ingest/` | Access probe only; connectors wait on verified API access |
+| 1. Ingest | `ingest/` | USPTO connector and grant-XML parser (2005+ grants); CourtListener waits on a valid key |
 | 2. Segment | `segment/` | Paragraph splitting; channel tagging by agent vote |
 | 3. Generate candidates | — | Phase 4 |
 | 4. Detect mismatch | — | Phase 4 |

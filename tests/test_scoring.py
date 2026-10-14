@@ -105,7 +105,7 @@ def test_channel_votes_applied(config):
         }
     )
     votes = elicit_channels(el, {"agent_id": "a", "order_seed": 1}, PASSAGES, config["channels"])
-    passages = PASSAGES.assign(channel=None, channel_agreement=float("nan"))
+    passages = PASSAGES.assign(channel=None, channel_agreement=float("nan"), section=None)
     tagged = apply_votes(passages, votes, config.data)
     assert tagged["channel"].tolist() == ["definition", "embodiment"]
     assert tagged["channel_agreement"].eq(1.0).all()

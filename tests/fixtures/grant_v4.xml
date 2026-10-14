@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE us-patent-grant SYSTEM "us-patent-grant-v45-2014-04-03.dtd" [ ]>
+<!-- Hand-built fixture in the USPTO v4.x grant format; the patent is invented. -->
+<us-patent-grant lang="EN" dtd-version="v4.5 2014-04-03" file="US09999999-20180123.XML" status="PRODUCTION" id="us-patent-grant" country="US" date-produced="20180108" date-publ="20180123">
+<us-bibliographic-data-grant>
+<publication-reference>
+<document-id>
+<country>US</country>
+<doc-number>09999999</doc-number>
+<kind>B2</kind>
+<date>20180123</date>
+</document-id>
+</publication-reference>
+<invention-title id="d2e43">Vibration-resistant fastening system</invention-title>
+</us-bibliographic-data-grant>
+<abstract id="abstract">
+<p id="p-0001" num="0000">A fastening system resists loosening under vibration.</p>
+</abstract>
+<description id="description">
+<?BRFSUM description="Brief Summary" end="lead"?>
+<heading id="h-0001" level="1">BACKGROUND</heading>
+<p id="p-0002" num="0001">Prior assemblies loosened&#x2014;often within hours&#x2014;under vibration.</p>
+<heading id="h-0002" level="1">SUMMARY</heading>
+<p id="p-0003" num="0002">The present invention provides a <i>threaded</i> fastener, shown in <figref idref="DRAWINGS">FIG. 1</figref>.</p>
+<heading id="h-0003" level="1">DETAILED DESCRIPTION</heading>
+<p id="p-0004" num="0003">As used herein, &#x201c;fastener&#x201d; means any device that joins two parts.</p>
+<p id="p-0005" num="0004">
+In one embodiment, the fastener is a machine screw.
+</p>
+</description>
+<us-claim-statement>What is claimed is:</us-claim-statement>
+<claims id="claims">
+<claim id="CLM-00001" num="00001">
+<claim-text>1. An assembly comprising:
+<claim-text>a first part;</claim-text>
+<claim-text>a second part; and</claim-text>
+<claim-text>a fastener joining the first part to the second part.</claim-text>
+</claim-text>
+</claim>
+<claim id="CLM-00002" num="00002">
+<claim-text>2. The assembly of <claim-ref idref="CLM-00001">claim 1</claim-ref>, wherein the fastener is threaded.</claim-text>
+</claim>
+</claims>
+</us-patent-grant>

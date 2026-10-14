@@ -150,18 +150,26 @@ scoring:
     # Open-weight model scored locally; not yet chosen (see docs/phase0_gate.md).
     model: null
 
-# Data sources. Endpoints and auth schemes are UNVERIFIED from this build
-# environment; `markmanator check-access` probes them.
+# Data sources. `check-access` sends one GET to base_url + probe_path.
+# `download_hosts` lists the hosts that file downloads redirect to; the network
+# policy must allow them as well.
 sources:
   courtlistener:
+    # Unverified: the key in this environment was rejected (2026-10-14).
     base_url: https://www.courtlistener.com/api/rest/v4/
-    token_env: COURTLISTENER_API_TOKEN
+    probe_path: ""
+    token_env: COURTLISTENER_API_KEY
     auth_header: Authorization
     auth_scheme: Token
+    download_hosts: [storage.courtlistener.com]
   uspto_odp:
-    base_url: https://api.uspto.gov/api/v1/patent/applications/search
+    # Verified against the live API, 2026-10-14.
+    base_url: https://api.uspto.gov/api/v1/
+    probe_path: patent/applications/search
     token_env: USPTO_ODP_API_KEY
     auth_header: X-API-KEY
     auth_scheme: null
+    min_interval_s: 1.0
+    download_hosts: [data.uspto.gov, data-documents.uspto.gov]
   pacer:
     budget_cap_usd: 0.0   # hard cap; zero disables PACER entirely

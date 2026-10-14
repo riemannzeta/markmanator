@@ -96,6 +96,7 @@ def synthetic_tables(seed: int = 7, noise: float = 0.3) -> dict[str, pd.DataFram
             "text": [p[1] for p in PASSAGES.values()],
             "channel": [p[0] for p in PASSAGES.values()],
             "channel_agreement": 1.0,
+            "section": None,
         }
     )
     pairs = [("A", "B"), ("A", "C"), ("B", "C")]

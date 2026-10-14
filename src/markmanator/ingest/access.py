@@ -41,6 +41,7 @@ def probe_sources(config: Config, timeout: float = 15.0) -> list[Probe]:
     for name, src in config["sources"].items():
         if "base_url" not in src:
             continue
+        url = src["base_url"] + src.get("probe_path", "")
         token = os.environ.get(src["token_env"], "") if src.get("token_env") else ""
         headers = {}
         if token:
@@ -48,19 +49,26 @@ def probe_sources(config: Config, timeout: float = 15.0) -> list[Probe]:
             headers[src["auth_header"]] = f"{scheme} {token}" if scheme else token
         code, status = None, ""
         try:
-            response = httpx.get(src["base_url"], headers=headers, timeout=timeout)
+            response = httpx.get(url, headers=headers, timeout=timeout)
             code, status = response.status_code, str(response.status_code)
         except httpx.HTTPError as exc:
             status = type(exc).__name__
         results.append(
             Probe(
                 source=name,
-                url=src["base_url"],
+                url=url,
                 credential="set" if token else "missing",
                 status=status,
                 verdict=_verdict(code, bool(token)),
             )
         )
+        for host in src.get("download_hosts", []):
+            try:
+                response = httpx.get(f"https://{host}/", timeout=timeout)
+                status, verdict = str(response.status_code), "reachable (downloads)"
+            except httpx.HTTPError as exc:
+                status, verdict = type(exc).__name__, "unreachable: allow this host for downloads"
+            results.append(Probe(f"{name} files", host, "n/a", status, verdict))
     key = os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")
     results.append(
         Probe(

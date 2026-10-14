@@ -3,7 +3,7 @@
 Date: 2026-10-14. Configuration hash: run `markmanator config`.
 
 **Gate:** data reachable for 20 pilot cases; scoring backends chosen.
-**Status:** not passed. The scaffold and the scoring backend decision are done. This build environment could not reach the data sources, so data access is unconfirmed.
+**Status:** not passed. The scaffold and the scoring backend decision are done. The USPTO API is verified; CourtListener and the USPTO download hosts are not yet usable (section 2).
 
 ## 1. Scaffold
 
@@ -16,24 +16,29 @@ Date: 2026-10-14. Configuration hash: run `markmanator config`.
 
 ## 2. Data access
 
-The environment's network policy refused tunnels to every data host (`CONNECT` returned 403):
+Probed with credentials on 2026-10-14 (`markmanator check-access`):
 
 | Source | Host | Result |
 | --- | --- | --- |
-| CourtListener REST API and RECAP | www.courtlistener.com | Blocked by network policy |
-| USPTO Open Data Portal | api.uspto.gov, data.uspto.gov | Blocked by network policy |
-| Google Patents | patents.google.com | Blocked by network policy |
-| Hugging Face (open-weight models) | huggingface.co | Blocked by network policy |
-| PyPI | pypi.org | Reachable |
+| USPTO ODP API | api.uspto.gov | **Authorized.** Search, bibliographic record, and file-wrapper document list all verified |
+| USPTO grant full text | data.uspto.gov | Blocked by network policy (ODP redirects grant XML here) |
+| USPTO file-wrapper PDFs | data-documents.uspto.gov | Blocked by network policy (ODP redirects document PDFs here) |
+| CourtListener REST API v4 | www.courtlistener.com | Reachable; **key rejected** ("Invalid token.") |
+| CourtListener RECAP files | storage.courtlistener.com | Reachable |
+| Google Patents, Hugging Face | patents.google.com, huggingface.co | Not retested |
 
-Current API versions, access terms, and rate limits therefore remain unverified, and no ingestion connector has been written. The endpoints in the configuration reflect CourtListener's v4 REST API and the USPTO ODP search endpoint as last documented; `markmanator check-access` probes them and reports whether each accepts the configured credentials.
+Findings:
+
+1. **ODP works as the patent source for grants from 2005 on.** One search by patent number returns filing, effective filing, and grant dates, CPC classes, and a link to the grant's full-text XML. A second call lists the file wrapper (114 documents for the test patent), each with a PDF link. ODP sent no rate-limit headers; the client throttles to one request per second and backs off on HTTP 429.
+2. **ODP returned nothing for the 1999-2004 grants tried** (5,960,411; 6,460,050; 6,757,717), while 2006 and 2018 grants came back complete. Pre-Phillips cases mostly involve patents granted before 2005, so the pre-Phillips half of the validation set needs another text source, such as the USPTO bulk full-text archives (APS and v2.x formats) or Google Patents. Whether ODP truly lacks these records, or the query needs another field, is still to be confirmed.
+3. **The CourtListener key in the environment is 32 characters**; CourtListener API tokens are, to my knowledge, 40 hexadecimal characters. It fails as both `Token` and `Bearer`. Anonymous access is no fallback: the shared outbound address had already exhausted the anonymous limit of 125 requests per day.
+4. **The prosecution-history channel needs PDF text extraction.** File-wrapper documents come as PDFs, so prosecution passages will need text extraction, and OCR for older scanned papers.
 
 To finish this step:
 
-1. Allow the hosts above in the cloud environment's network settings, or run the probe from a machine with open access.
-2. Set `COURTLISTENER_API_TOKEN` and `USPTO_ODP_API_KEY`.
-3. Run `uv run markmanator check-access`, then read each source's current terms and rate limits before building its connector.
-4. Leave PACER disabled (`sources.pacer.budget_cap_usd: 0`) until a budget is set.
+1. Replace `COURTLISTENER_API_KEY` with the token from the CourtListener profile page.
+2. Allow `data.uspto.gov` and `data-documents.uspto.gov` in the environment's network settings.
+3. Rerun `uv run markmanator check-access`, then `uv run markmanator fetch-patent 7818399` to validate the grant parser against a real patent.
 
 ## 3. Scoring backends
 
@@ -43,7 +48,7 @@ To finish this step:
 
 Server-side refusal fallback is on by default. Because a fallback substitutes a different model for the agent, every measurement records the model that served it. Setting `scoring.elicitation.fallbacks: null` records refusals as missing measurements instead.
 
-**Likelihood backend (not built).** An open-weight model scored locally would yield true likelihood ratios from a weaker reader. Two obstacles block it here: Hugging Face is unreachable, and the container has no GPU. Choosing the model is still open; a useful model must run on available hardware and must have a training cutoff that can be dated, since the contamination test depends on it.
+**Likelihood backend (not built).** An open-weight model scored locally would yield true likelihood ratios from a weaker reader. Two obstacles block it here: Hugging Face was unreachable when last tested, and the container has no GPU. Choosing the model is still open; a useful model must run on available hardware and must have a training cutoff that can be dated, since the contamination test depends on it.
 
 **Model-family diversity.** With only Claude available, every agent belongs to one family, so the across-family dispersion that the plan treats as the stronger evidence cannot yet be measured. The likelihood backend, or a second provider, would supply a second family.
 
