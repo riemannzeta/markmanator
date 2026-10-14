@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Pipeline data: court documents name private parties; keep them out of git.
+data/
+reports/figures/

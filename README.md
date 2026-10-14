@@ -1,0 +1,61 @@
+# Markmanator
+
+The Markmanator ranks competing constructions of a disputed patent claim term and reports how far the ranking can be trusted. It treats claim construction as Bayesian updating: ordinary meaning supplies the prior odds, the intrinsic record supplies Bayes factors, and a doctrinal weight λ sets how much each kind of evidence counts.
+
+```
+log O_post = log O_ord + Σ_k λ_k log B_k
+```
+
+Drafters move B; courts set λ. The pipeline stores every Bayes factor before applying any λ, so each doctrinal regime reweights the same evidence without re-querying models. Probabilities mean "predicted odds under stated doctrinal weights," conditional on the listed candidates. The tool is a research instrument, not a litigation oracle.
+
+The full design is in [docs/plan.md](docs/plan.md). Phase 0 status is in [docs/phase0_gate.md](docs/phase0_gate.md), and the draft falsification criteria are in [docs/preregistration.md](docs/preregistration.md).
+
+## Quick start
+
+```bash
+uv sync
+uv run markmanator demo           # run aggregation and diagnostics on a synthetic term
+uv run markmanator config         # configuration hash and λ tables
+uv run markmanator check-access   # probe CourtListener, USPTO, and credentials
+uv run pytest
+```
+
+The demo's term shows the point of the sweep. Ordinary meaning favors the broad reading and the embodiments favor the narrow one, so plain Bayesian updating picks the narrow reading, Texas Digital picks the broad one, and Phillips leans narrow but is open: the ranking flips inside the admissible λ region.
+
+## Commands
+
+| Command | Reads | Writes |
+| --- | --- | --- |
+| `aggregate --data DIR [--regime R ...]` | candidates, priors, measurements, passages | `DIR/aggregate/`: posteriors, worst-case rivals and flip hyperplanes, win shares, `run.json` |
+| `diagnose --data DIR [--regime R]` | the same, plus channel_votes | `DIR/diagnostics/`: dispersion, paraphrase stability, loops, channel agreement, SNR, `run.json` |
+| `check-access` | configured sources and env credentials | nothing |
+| `demo [--out DIR]` | nothing | synthetic tables, then both reports |
+
+Every command accepts `--config overlay.yaml`, which overrides the packaged defaults; the resolved configuration's hash goes into each `run.json`.
+
+## Pipeline status
+
+| Stage (plan) | Module | Status |
+| --- | --- | --- |
+| 1. Ingest | `ingest/` | Access probe only; connectors wait on verified API access |
+| 2. Segment | `segment/` | Paragraph splitting; channel tagging by agent vote |
+| 3. Generate candidates | — | Phase 4 |
+| 4. Detect mismatch | — | Phase 4 |
+| 5. Score | `scoring/` | Elicitation backend (Claude, structured outputs) for priors and Bayes factors; likelihood backend not built |
+| 6. Aggregate | `aggregate/` | Per-channel scores, regimes, normalization, λ sweep, exact determinacy |
+| 7. Diagnose | `diagnostics/` | Dispersion, paraphrase stability, loop coherence, channel disagreement, SNR; bifurcation in Phase 4 |
+| 8. Validate | — | Phase 5 |
+
+## How aggregation works
+
+Agents measure log B(a, b) for pairs of candidates, passage by passage. Replicates are averaged per passage, and passages are summed within each channel. A least-squares fit then turns the pairwise values into per-candidate scores s\_k(m), with log B(a, b) ≈ s\_k(a) − s\_k(b). Coherent measurements fit exactly; the residual measures how far the loops fail to close.
+
+The posterior is a softmax of log prior + Σ\_k λ\_k s\_k(m). Because log posterior odds are linear in λ, the boundary where two candidates trade places is a hyperplane, and the worst case over a regime's admissible region is a linear program. A term is **doctrinally determined** when the default leader wins everywhere in the region. Otherwise the term is **open**, and the output gives the λ vector where the rival does best along with the flip hyperplane's coefficients.
+
+## Configuration
+
+`src/markmanator/config/default.yaml` holds the channels, the λ table for each regime, the ordinal constraints, and every threshold in the plan. Constraints use `>` to order two channels, `~` to tie them, and `=` to pin a channel to a number.
+
+## Data hygiene
+
+Court documents name private parties and witnesses. `data/` is git-ignored, and reports should cite case and term only.

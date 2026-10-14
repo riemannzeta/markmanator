@@ -1,0 +1,130 @@
+"""Elicit per-passage log Bayes factors for a pair of constructions.
+
+One request asks an agent to score every passage for one pair. Agents see the
+passages in their own order, and half see the pair reversed, so passage-order
+and position effects show up as dispersion instead of bias. Stored log B is
+always oriented as ln P(passage | cand_a) / P(passage | cand_b).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import random
+from typing import Any
+
+import pandas as pd
+
+from markmanator import prompts
+from markmanator.scoring.backends import Elicitor
+from markmanator.tables import BASE_PARAPHRASE, NO_BRANCH
+
+VARIANTS = {
+    "plain": "",
+    "adversarial": (
+        "\nBefore scoring a passage, ask how the other drafter would have written the "
+        "same point. Score only what the passage's actual wording reveals.\n"
+    ),
+}
+
+
+def bayes_factor_schema(passage_ids: list[str]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": {
+            "passages": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "passage_id": {"type": "string", "enum": passage_ids},
+                        "log_bf": {"type": "number"},
+                        "reason": {"type": "string"},
+                    },
+                    "required": ["passage_id", "log_bf", "reason"],
+                    "additionalProperties": False,
+                },
+            }
+        },
+        "required": ["passages"],
+        "additionalProperties": False,
+    }
+
+
+def model_family(model: str) -> str:
+    return model.split("-")[0] if model else "unknown"
+
+
+def measurement_id(*parts: str) -> str:
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
+
+
+def elicit_bayes_factors(
+    elicitor: Elicitor,
+    agent: dict[str, Any],
+    term_id: str,
+    claim_text: str,
+    term_text: str,
+    cand_a: tuple[str, str],
+    cand_b: tuple[str, str],
+    passages: pd.DataFrame,
+    paraphrase_id: str = BASE_PARAPHRASE,
+) -> pd.DataFrame:
+    """One agent's log B for every passage, as rows of the measurements table.
+
+    `cand_a` and `cand_b` are (cand_id, text); pass paraphrased texts with a
+    matching `paraphrase_id` to measure paraphrase stability.
+    """
+    template, prompt_id = prompts.load("bayes_factor")
+    variant = agent.get("prompt_variant", "plain")
+    rng = random.Random(f"{agent['order_seed']}|{term_id}|{cand_a[0]}|{cand_b[0]}")
+    flip = rng.random() < 0.5
+    first, second = (cand_b, cand_a) if flip else (cand_a, cand_b)
+
+    rows = passages[["passage_id", "text"]].to_records(index=False).tolist()
+    rng.shuffle(rows)
+    listing = "\n\n".join(f"[{pid}] {text}" for pid, text in rows)
+    prompt = template.substitute(
+        term_text=term_text,
+        claim_text=claim_text,
+        text_a=first[1],
+        text_b=second[1],
+        variant_instruction=VARIANTS[variant],
+        passages=listing,
+    )
+    ids = sorted(pid for pid, _ in rows)
+    result = elicitor.ask(prompt, bayes_factor_schema(ids))
+
+    scored = {p["passage_id"]: float(p["log_bf"]) for p in result.data["passages"]}
+    missing = set(ids) - set(scored)
+    if missing:
+        raise ValueError(f"agent {agent['agent_id']} skipped passages {sorted(missing)[:5]}")
+    full_prompt_id = f"{prompt_id}/{variant}"
+    sign = -1.0 if flip else 1.0
+    return pd.DataFrame(
+        [
+            {
+                "meas_id": measurement_id(
+                    term_id,
+                    cand_a[0],
+                    cand_b[0],
+                    pid,
+                    agent["agent_id"],
+                    full_prompt_id,
+                    paraphrase_id,
+                ),
+                "term_id": term_id,
+                "cand_a": cand_a[0],
+                "cand_b": cand_b[0],
+                "passage_id": pid,
+                "agent_id": agent["agent_id"],
+                "model_family": model_family(result.model),
+                "model": result.model,
+                "prompt_id": full_prompt_id,
+                "paraphrase_id": paraphrase_id,
+                "synonym_branch": NO_BRANCH,
+                "p_same": float("nan"),
+                "log_bf": sign * scored[pid],
+            }
+            for pid in ids
+        ]
+    )

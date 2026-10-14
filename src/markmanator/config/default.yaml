@@ -1,0 +1,167 @@
+# Markmanator configuration, version 1.
+#
+# Every λ table, ordinal constraint, and threshold in the project plan lives
+# here. Each run records the SHA-256 of the resolved configuration, so any
+# result can be traced to the exact settings that produced it.
+
+config_version: 1
+
+# Passage channels. Keys are the identifiers used in data tables.
+channels:
+  definition: Express definition (lexicography)
+  disclaimer: Clear disclaimer or disavowal, spec or prosecution
+  present_invention: '"The present invention is..." characterizations'
+  other_claims: Other claims (differentiation, consistency)
+  prosecution: Prosecution history, other statements
+  background: Background and problem solved
+  embodiment: Preferred embodiments and examples
+  extrinsic: "Extrinsic: dictionaries, treatises, experts"
+
+# Doctrinal regimes. Default weights are starting hypotheses, not values
+# derived from precedent; the validation phase estimates revealed weights.
+#
+# Ordinal constraints define the admissible region for the sensitivity sweep.
+# Each constraint is [left, op, right]: ">" orders two channels, "~" ties them
+# to one shared value, and "=" pins a channel to a number. Channels absent
+# from every constraint range freely over (0, lambda_max].
+#
+# Every regime pins definition and disclaimer at 1.0: the patentee's
+# lexicography and clear disavowal govern under all three (Phillips, 415 F.3d
+# at 1316; Texas Digital, 308 F.3d at 1204). Without the pin the region's
+# closure would reach λ_def = 0, and an express definition could never make a
+# term doctrinally determined.
+regimes:
+  bayesian:
+    description: Plain Bayesian updating; every channel at full weight.
+    prior_source: ordinary
+    lambda:
+      definition: 1.0
+      disclaimer: 1.0
+      present_invention: 1.0
+      other_claims: 1.0
+      prosecution: 1.0
+      background: 1.0
+      embodiment: 1.0
+      extrinsic: 1.0
+    # Every channel tied at 1.0: the admissible region is a single point, so
+    # the plain Bayesian ranking is always doctrinally determined.
+    constraints:
+      - [definition, "=", 1.0]
+      - [definition, "~", disclaimer]
+      - [disclaimer, "~", present_invention]
+      - [present_invention, "~", other_claims]
+      - [other_claims, "~", prosecution]
+      - [prosecution, "~", background]
+      - [background, "~", embodiment]
+      - [embodiment, "~", extrinsic]
+
+  phillips:
+    description: Phillips v. AWH Corp. (Fed. Cir. 2005) (en banc).
+    prior_source: ordinary
+    lambda:
+      definition: 1.0
+      disclaimer: 1.0
+      present_invention: 0.8
+      other_claims: 0.7
+      prosecution: 0.6
+      background: 0.5
+      embodiment: 0.3
+      extrinsic: 0.2
+    # From the plan: λ_def ≈ λ_disclaimer > λ_present-invention > λ_embodiment > 0.
+    constraints:
+      - [definition, "=", 1.0]
+      - [definition, "~", disclaimer]
+      - [disclaimer, ">", present_invention]
+      - [present_invention, ">", embodiment]
+
+  texas_digital:
+    description: Texas Digital Systems v. Telegenix (Fed. Cir. 2002).
+    # Dictionaries shape the prior itself under Texas Digital. Falls back to the
+    # ordinary-usage prior when no dictionary-anchored prior was elicited; the
+    # posterior table records which prior was used.
+    prior_source: dictionary
+    prior_fallback: ordinary
+    lambda:
+      definition: 1.0
+      disclaimer: 1.0
+      present_invention: 0.3
+      other_claims: 0.5
+      prosecution: 0.4
+      background: 0.2
+      embodiment: 0.1
+      extrinsic: 0.8
+    # PROPOSED, not in the plan: definition and disclaimer override; the
+    # dictionary outweighs the embodiments.
+    constraints:
+      - [definition, "=", 1.0]
+      - [definition, "~", disclaimer]
+      - [disclaimer, ">", extrinsic]
+      - [extrinsic, ">", embodiment]
+
+sweep:
+  lambda_max: 1.0
+  samples: 4000
+  seed: 20051005
+
+# Diagnostic thresholds (plan, "Measurement noise").
+diagnostics:
+  dispersion:
+    sd_over_abs_mean: 0.5     # flag when SD(log B) > 0.5 * |mean log B| ...
+    sd_absolute: 1.0          # ... or SD(log B) > 1.0
+  loop_coherence_abs_sum: 0.5
+  channel_disagreement_share: 0.3
+  min_signal_to_noise: 2.0
+  min_agents_per_measurement: 5
+
+# Terminology mismatch and bifurcation (plan, Phase 4).
+mismatch:
+  parallel_term_ratio: 5.0
+  bifurcation_min_camp_share: 0.25
+  bifurcation_min_log_bf_gap: 1.0
+
+# Candidate generation (plan, Phase 4).
+candidates:
+  stopping_tolerance: 0.02
+  max_rounds: 5
+  min_coverage: 0.80
+
+# Scoring backends.
+scoring:
+  elicitation:
+    model: claude-opus-5-5
+    effort: high
+    max_tokens: 16000
+    # Elicited prior probabilities below this are raised to it: a zero prior
+    # would let no evidence revive a construction.
+    prior_floor: 1.0e-4
+    # Server-side refusal fallback. A fallback swaps the model that answers, so
+    # every measurement records the model that actually served it. Set to null
+    # to record refusals as missing measurements instead.
+    fallbacks: default
+    # The ensemble: each agent varies prompt template and passage order.
+    # Model family diversity needs a second provider or the likelihood backend.
+    agents:
+      - {agent_id: claude-a, prompt_variant: plain, order_seed: 1}
+      - {agent_id: claude-b, prompt_variant: plain, order_seed: 2}
+      - {agent_id: claude-c, prompt_variant: adversarial, order_seed: 3}
+      - {agent_id: claude-d, prompt_variant: adversarial, order_seed: 4}
+      - {agent_id: claude-e, prompt_variant: plain, order_seed: 5}
+  likelihood:
+    # Open-weight model scored locally; not yet chosen (see docs/phase0_gate.md).
+    model: null
+
+# Data sources. Endpoints and auth schemes are UNVERIFIED from this build
+# environment; `markmanator check-access` probes them.
+sources:
+  courtlistener:
+    base_url: https://www.courtlistener.com/api/rest/v4/
+    token_env: COURTLISTENER_API_TOKEN
+    auth_header: Authorization
+    auth_scheme: Token
+  uspto_odp:
+    base_url: https://api.uspto.gov/api/v1/patent/applications/search
+    token_env: USPTO_ODP_API_KEY
+    auth_header: X-API-KEY
+    auth_scheme: null
+  pacer:
+    budget_cap_usd: 0.0   # hard cap; zero disables PACER entirely
