@@ -186,12 +186,16 @@ def find_pilot(cl: CourtListener, uspto: USPTO, config: Config) -> PilotResult:
     pilot = config["pilot"]
     docs = harvest(cl, config)
     cases, kept_docs, patents, screen = [], [], {}, []
+    excluded = {str(k): v for k, v in (pilot.get("exclude_dockets") or {}).items()}
     for docket_id in paired_dockets(docs):
         if len(cases) >= pilot["target_cases"]:
             break
         mine = docs[docs["docket_id"] == docket_id].copy()
         first = mine.iloc[0]
         row = {"docket_id": docket_id, "court": first["court"], "case_name": first["case_name"]}
+        if docket_id in excluded:
+            screen.append(row | {"kept": False, "reason": f"excluded: {excluded[docket_id]}"})
+            continue
         mine["path"] = [str(cl.download(p)) for p in mine["filepath_local"]]
         texts = dict(zip(mine["doc_id"], (pdf_text(Path(p)) for p in mine["path"]), strict=True))
         mine["text_chars"] = [len(texts[i]) for i in mine["doc_id"]]

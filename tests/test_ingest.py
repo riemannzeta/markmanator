@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from markmanator.config import load_config
+from markmanator.ingest import pilot
 from markmanator.ingest.courtlistener import CourtListener
 from markmanator.ingest.http import BudgetExhausted, CachedClient, RateLimiter
 from markmanator.ingest.pilot import asserted_patents, classify, is_software, paired_dockets
@@ -179,3 +180,28 @@ def test_config_lists_both_courtlistener_env_names():
     names = load_config()["sources"]["courtlistener"]["token_env"]
     assert "COURTLISTENER_API_KEY" in names
     json.dumps(names)
+
+
+def test_find_pilot_skips_excluded_dockets_before_fetching(monkeypatch):
+    docs = pd.DataFrame(
+        [
+            ("7", "txed", "Netlist v. Micron", "order", "2023-10-22"),
+            ("7", "txed", "Netlist v. Micron", "statement", "2023-07-05"),
+        ],
+        columns=["docket_id", "court", "case_name", "role", "entry_date"],
+    )
+    monkeypatch.setattr(pilot, "harvest", lambda cl, config: docs)
+    config = load_config()
+    config["pilot"]["exclude_dockets"] = {7: "no free term chart"}
+    # Neither client is touched: an excluded docket costs no requests.
+    result = pilot.find_pilot(None, None, config)
+    assert result.cases.empty
+    assert result.screen.to_dict("records") == [
+        {
+            "docket_id": "7",
+            "court": "txed",
+            "case_name": "Netlist v. Micron",
+            "kept": False,
+            "reason": "excluded: no free term chart",
+        }
+    ]
