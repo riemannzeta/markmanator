@@ -6,7 +6,7 @@ agents call a definition and others an embodiment can swing the result.
 
 from __future__ import annotations
 
-import random
+import logging
 from typing import Any
 
 import pandas as pd
@@ -14,9 +14,12 @@ import pandas as pd
 from markmanator import prompts
 from markmanator.diagnostics.agreement import channel_agreement
 from markmanator.scoring.backends import Elicitor
+from markmanator.scoring.bayes_factor import passage_listing
+
+log = logging.getLogger(__name__)
 
 
-def channel_schema(passage_ids: list[str], channels: list[str]) -> dict[str, Any]:
+def channel_schema(channels: list[str]) -> dict[str, Any]:
     return {
         "type": "object",
         "properties": {
@@ -25,7 +28,7 @@ def channel_schema(passage_ids: list[str], channels: list[str]) -> dict[str, Any
                 "items": {
                     "type": "object",
                     "properties": {
-                        "passage_id": {"type": "string", "enum": passage_ids},
+                        "passage_id": {"type": "string"},
                         "channel": {"type": "string", "enum": channels},
                     },
                     "required": ["passage_id", "channel"],
@@ -46,20 +49,28 @@ def elicit_channels(
 ) -> pd.DataFrame:
     """One agent's channel votes, as rows of the channel_votes table."""
     template, _ = prompts.load("channel")
-    rows = passages[["passage_id", "text"]].to_records(index=False).tolist()
-    random.Random(agent["order_seed"]).shuffle(rows)
+    listing, ids = passage_listing(passages, agent["order_seed"])
     prompt = template.substitute(
         channels="\n".join(f"- {key}: {label}" for key, label in channels.items()),
-        passages="\n\n".join(f"[{pid}] {text}" for pid, text in rows),
+        passages=listing,
     )
-    ids = sorted(pid for pid, _ in rows)
-    result = elicitor.ask(prompt, channel_schema(ids, list(channels)))
-    votes = {p["passage_id"]: p["channel"] for p in result.data["passages"]}
-    missing = set(ids) - set(votes)
+    result = elicitor.ask(prompt, channel_schema(list(channels)))
+    known = set(ids)
+    votes = {
+        p["passage_id"]: p["channel"] for p in result.data["passages"] if p["passage_id"] in known
+    }
+    missing = known - set(votes)
     if missing:
-        raise ValueError(f"agent {agent['agent_id']} skipped passages {sorted(missing)[:5]}")
+        # A skipped passage gets no vote from this agent; agreement counts the rest.
+        log.warning(
+            "%s skipped %d passage(s), e.g. %s",
+            agent["agent_id"],
+            len(missing),
+            sorted(missing)[:3],
+        )
+    voted = [i for i in ids if i in votes]
     return pd.DataFrame(
-        {"passage_id": ids, "agent_id": agent["agent_id"], "channel": [votes[i] for i in ids]}
+        {"passage_id": voted, "agent_id": agent["agent_id"], "channel": [votes[i] for i in voted]}
     )
 
 

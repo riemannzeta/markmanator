@@ -1,14 +1,21 @@
 """Elicit per-passage log Bayes factors for a pair of constructions.
 
-One request asks an agent to score every passage for one pair. Agents see the
-passages in their own order, and half see the pair reversed, so passage-order
-and position effects show up as dispersion instead of bias. Stored log B is
-always oriented as ln P(passage | cand_a) / P(passage | cand_b).
+One request asks an agent to read every passage for one pair and list those
+that discriminate; a passage the agent leaves out is stored as log B = 0, so
+every passage still gets a measurement. Agents see the passages in their own
+order, and half see the pair reversed, so passage-order and position effects
+show up as dispersion instead of bias. Stored log B is always oriented as
+ln P(passage | cand_a) / P(passage | cand_b).
+
+An agent's passage order depends on its seed and the patent, not the term, so
+the passage block forms a prompt prefix that every term scored against that
+patent shares (see `CACHE_MARK`).
 """
 
 from __future__ import annotations
 
 import hashlib
+import logging
 import random
 from typing import Any
 
@@ -17,6 +24,8 @@ import pandas as pd
 from markmanator import prompts
 from markmanator.scoring.backends import Elicitor
 from markmanator.tables import BASE_PARAPHRASE, NO_BRANCH
+
+log = logging.getLogger(__name__)
 
 VARIANTS = {
     "plain": "",
@@ -27,7 +36,27 @@ VARIANTS = {
 }
 
 
-def bayes_factor_schema(passage_ids: list[str]) -> dict[str, Any]:
+def passage_listing(passages: pd.DataFrame, order_seed: int) -> tuple[str, list[str]]:
+    """The passages as prompt text, in an order fixed by the agent and the patent."""
+    cols = ["passage_id", "text"] + (["section"] if "section" in passages else [])
+    rows = passages[cols].to_records(index=False).tolist()
+    patents = (
+        ",".join(sorted(passages["patent_no"].astype(str).unique()))
+        if ("patent_no" in passages)
+        else ""
+    )
+    random.Random(f"{order_seed}|{patents}").shuffle(rows)
+    blocks = []
+    for row in rows:
+        pid, text = row[0], row[1]
+        section = row[2] if len(row) > 2 and row[2] else ""
+        blocks.append(f"[{pid}]{f' ({section})' if section else ''} {text}")
+    return "\n\n".join(blocks), sorted(r[0] for r in rows)
+
+
+def bayes_factor_schema() -> dict[str, Any]:
+    """Passage ids are checked after the response, not by enum: a long spec's
+    ids would exceed what a structured-output schema can hold."""
     return {
         "type": "object",
         "properties": {
@@ -36,7 +65,7 @@ def bayes_factor_schema(passage_ids: list[str]) -> dict[str, Any]:
                 "items": {
                     "type": "object",
                     "properties": {
-                        "passage_id": {"type": "string", "enum": passage_ids},
+                        "passage_id": {"type": "string"},
                         "log_bf": {"type": "number"},
                         "reason": {"type": "string"},
                     },
@@ -80,9 +109,7 @@ def elicit_bayes_factors(
     flip = rng.random() < 0.5
     first, second = (cand_b, cand_a) if flip else (cand_a, cand_b)
 
-    rows = passages[["passage_id", "text"]].to_records(index=False).tolist()
-    rng.shuffle(rows)
-    listing = "\n\n".join(f"[{pid}] {text}" for pid, text in rows)
+    listing, ids = passage_listing(passages, agent["order_seed"])
     prompt = template.substitute(
         term_text=term_text,
         claim_text=claim_text,
@@ -91,13 +118,17 @@ def elicit_bayes_factors(
         variant_instruction=VARIANTS[variant],
         passages=listing,
     )
-    ids = sorted(pid for pid, _ in rows)
-    result = elicitor.ask(prompt, bayes_factor_schema(ids))
+    result = elicitor.ask(prompt, bayes_factor_schema())
 
     scored = {p["passage_id"]: float(p["log_bf"]) for p in result.data["passages"]}
-    missing = set(ids) - set(scored)
-    if missing:
-        raise ValueError(f"agent {agent['agent_id']} skipped passages {sorted(missing)[:5]}")
+    unknown = set(scored) - set(ids)
+    if unknown:
+        log.warning(
+            "%s on %s: ignored unknown passage ids %s",
+            agent["agent_id"],
+            term_id,
+            sorted(unknown)[:5],
+        )
     full_prompt_id = f"{prompt_id}/{variant}"
     sign = -1.0 if flip else 1.0
     return pd.DataFrame(
@@ -123,7 +154,7 @@ def elicit_bayes_factors(
                 "paraphrase_id": paraphrase_id,
                 "synonym_branch": NO_BRANCH,
                 "p_same": float("nan"),
-                "log_bf": sign * scored[pid],
+                "log_bf": sign * scored.get(pid, 0.0),
             }
             for pid in ids
         ]

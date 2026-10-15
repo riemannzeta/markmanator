@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from markmanator.scoring.backends.claude import ClaudeElicitor, Refused
+from markmanator.scoring.backends.claude import CACHE_MARK, ClaudeElicitor, Refused
 from markmanator.scoring.bayes_factor import elicit_bayes_factors
 from markmanator.scoring.prior import elicit_prior
 from markmanator.segment.channels import apply_votes, elicit_channels
@@ -16,15 +16,35 @@ class FakeMessages:
         self.payload, self.stop_reason, self.model = payload, stop_reason, model
         self.calls = []
 
-    def create(self, **kwargs):
+    def stream(self, **kwargs):
         self.calls.append(kwargs)
         payload = self.payload(kwargs) if callable(self.payload) else self.payload
-        return SimpleNamespace(
+        message = SimpleNamespace(
             stop_reason=self.stop_reason,
             stop_details=SimpleNamespace(category="test"),
             model=self.model,
             content=[SimpleNamespace(type="text", text=json.dumps(payload))],
+            usage=SimpleNamespace(input_tokens=10, output_tokens=5),
         )
+        return FakeStream(message)
+
+
+class FakeStream:
+    def __init__(self, message):
+        self.message = message
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def get_final_message(self):
+        return self.message
+
+
+def prompt_text(kwargs):
+    return "".join(block["text"] for block in kwargs["messages"][0]["content"])
 
 
 def elicitor(payload, **kw):
@@ -33,7 +53,9 @@ def elicitor(payload, **kw):
     return ClaudeElicitor(client=client), messages
 
 
-PASSAGES = pd.DataFrame({"passage_id": ["p1", "p2"], "text": ["one", "two"]})
+PASSAGES = pd.DataFrame(
+    {"passage_id": ["p1", "p2"], "patent_no": "1234567", "text": ["one", "two"]}
+)
 
 
 def test_request_uses_structured_output_and_fallback():
@@ -43,6 +65,16 @@ def test_request_uses_structured_output_and_fallback():
     assert call["output_config"]["format"]["type"] == "json_schema"
     assert call["fallbacks"] == "default"
     assert call["betas"] == ["server-side-fallback-2026-07-01"]
+    assert call["messages"][0]["content"] == [{"type": "text", "text": "hi"}]
+
+
+def test_cache_mark_splits_prompt_into_a_cached_prefix():
+    el, messages = elicitor({"passages": []})
+    result = el.ask(f"passages{CACHE_MARK}question", {"type": "object"})
+    first, second = messages.calls[0]["messages"][0]["content"]
+    assert first == {"type": "text", "text": "passages", "cache_control": {"type": "ephemeral"}}
+    assert second == {"type": "text", "text": "question"}
+    assert result.usage["input_tokens"] == 10
 
 
 def test_refusal_raises():
@@ -56,7 +88,7 @@ def test_bayes_factor_orientation_survives_flip(seed):
     """Whichever order the agent sees, stored log B favors cand_a when the text does."""
 
     def answer(kwargs):
-        prompt = kwargs["messages"][0]["content"]
+        prompt = prompt_text(kwargs)
         a_is_screw = "Construction A: screw" in prompt
         v = 2.0 if a_is_screw else -2.0
         return {"passages": [{"passage_id": p, "log_bf": v, "reason": "r"} for p in ("p1", "p2")]}
@@ -72,11 +104,23 @@ def test_bayes_factor_orientation_survives_flip(seed):
     assert rows["prompt_id"].str.endswith("/plain").all()
 
 
-def test_bayes_factor_missing_passage_raises():
-    el, _ = elicitor({"passages": [{"passage_id": "p1", "log_bf": 0.0, "reason": "r"}]})
+def test_bayes_factor_records_unlisted_passages_as_zero():
+    el, _ = elicitor({"passages": [{"passage_id": "p1", "log_bf": 1.5, "reason": "r"}]})
     agent = {"agent_id": "a", "order_seed": 1}
-    with pytest.raises(ValueError, match="skipped"):
-        elicit_bayes_factors(el, agent, "t", "c", "x", ("A", "a"), ("B", "b"), PASSAGES)
+    rows = elicit_bayes_factors(el, agent, "t", "c", "x", ("A", "a"), ("B", "b"), PASSAGES)
+    got = dict(zip(rows["passage_id"], rows["log_bf"].abs(), strict=True))
+    assert got == {"p1": 1.5, "p2": 0.0}
+
+
+def test_bayes_factor_passages_form_a_shared_prefix():
+    """Two terms on the same patent send the same passage block to one agent."""
+    el, messages = elicitor({"passages": []})
+    agent = {"agent_id": "a", "order_seed": 3}
+    for term in ("t1", "t2"):
+        elicit_bayes_factors(el, agent, term, "c", term, ("A", "a"), ("B", "b"), PASSAGES)
+    prefixes = [call["messages"][0]["content"][0]["text"] for call in messages.calls]
+    assert prefixes[0] == prefixes[1]
+    assert "[p1] one" in prefixes[0]
 
 
 def test_prior_normalized_with_floor():
