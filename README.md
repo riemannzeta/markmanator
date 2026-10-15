@@ -17,6 +17,7 @@ uv sync
 uv run markmanator demo           # run aggregation and diagnostics on a synthetic term
 uv run markmanator config         # configuration hash and λ tables
 uv run markmanator check-access   # probe CourtListener, USPTO, and credentials
+uv run markmanator find-pilot     # find 20 pilot cases with free filings and patent text
 uv run pytest
 ```
 
@@ -29,6 +30,7 @@ The demo's term shows the point of the sweep. Ordinary meaning favors the broad 
 | `aggregate --data DIR [--regime R ...]` | candidates, priors, measurements, passages | `DIR/aggregate/`: posteriors, worst-case rivals and flip hyperplanes, win shares, `run.json` |
 | `diagnose --data DIR [--regime R]` | the same, plus channel_votes | `DIR/diagnostics/`: dispersion, paraphrase stability, loops, channel agreement, SNR, `run.json` |
 | `check-access` | configured sources and env credentials | nothing |
+| `find-pilot [--raw DIR] [--out DIR]` | CourtListener RECAP, USPTO ODP | `data/raw/` download cache; `data/pilot/`: cases, documents, patents, screen, `run.json` |
 | `demo [--out DIR]` | nothing | synthetic tables, then both reports |
 
 Every command accepts `--config overlay.yaml`, which overrides the packaged defaults; the resolved configuration's hash goes into each `run.json`.
@@ -37,7 +39,7 @@ Every command accepts `--config overlay.yaml`, which overrides the packaged defa
 
 | Stage (plan) | Module | Status |
 | --- | --- | --- |
-| 1. Ingest | `ingest/` | Access probe only; connectors wait on verified API access |
+| 1. Ingest | `ingest/` | Cached, rate-limited CourtListener and USPTO connectors; pilot case finder. Term parsing is Phase 1 |
 | 2. Segment | `segment/` | Paragraph splitting; channel tagging by agent vote |
 | 3. Generate candidates | — | Phase 4 |
 | 4. Detect mismatch | — | Phase 4 |

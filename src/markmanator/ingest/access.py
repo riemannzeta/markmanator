@@ -7,12 +7,12 @@ per page.
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 
 import httpx
 
 from markmanator.config import Config
+from markmanator.ingest.http import first_env
 
 
 @dataclass(frozen=True)
@@ -41,7 +41,7 @@ def probe_sources(config: Config, timeout: float = 15.0) -> list[Probe]:
     for name, src in config["sources"].items():
         if "base_url" not in src:
             continue
-        token = os.environ.get(src["token_env"], "") if src.get("token_env") else ""
+        token = first_env(src.get("token_env"))
         headers = {}
         if token:
             scheme = src.get("auth_scheme")
@@ -61,7 +61,7 @@ def probe_sources(config: Config, timeout: float = 15.0) -> list[Probe]:
                 verdict=_verdict(code, bool(token)),
             )
         )
-    key = os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")
+    key = first_env(["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"])
     results.append(
         Probe(
             source="anthropic",

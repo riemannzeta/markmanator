@@ -150,18 +150,47 @@ scoring:
     # Open-weight model scored locally; not yet chosen (see docs/phase0_gate.md).
     model: null
 
-# Data sources. Endpoints and auth schemes are UNVERIFIED from this build
-# environment; `markmanator check-access` probes them.
+# Data sources. Endpoints, auth schemes, and limits were checked on 2026-10-14
+# (docs/phase0_gate.md); `markmanator check-access` probes them.
 sources:
   courtlistener:
     base_url: https://www.courtlistener.com/api/rest/v4/
-    token_env: COURTLISTENER_API_TOKEN
+    storage_url: https://storage.courtlistener.com/
+    # First set variable wins.
+    token_env: [COURTLISTENER_API_TOKEN, COURTLISTENER_API_KEY]
     auth_header: Authorization
     auth_scheme: Token
+    # [max requests, window seconds]: the free-account defaults, with the
+    # minute window one under the published 5 because the server's clock runs
+    # ahead of ours. Members get more; raise these in an overlay to match.
+    rate_limits: [[4, 60], [50, 3600], [125, 86400]]
   uspto_odp:
     base_url: https://api.uspto.gov/api/v1/patent/applications/search
     token_env: USPTO_ODP_API_KEY
     auth_header: X-API-KEY
     auth_scheme: null
+    # ODP publishes no limit we could find. 60 a minute matches the USPTO's
+    # other key-based APIs; a 429 means lower it.
+    rate_limits: [[60, 60]]
   pacer:
     budget_cap_usd: 0.0   # hard cap; zero disables PACER entirely
+
+# Pilot corpus selection (plan, Phase 1).
+pilot:
+  target_cases: 20
+  courts: [cand, txed, ded, txwd]
+  # A case counts as software when an asserted patent's first-listed CPC
+  # group falls in one of these subclasses. Agent review confirms later.
+  software_cpc: [G06F, G06Q, H04L, G06N]
+  # RECAP searches (CourtListener search syntax), run per court with
+  # available_only so every hit has a free PDF.
+  queries:
+    statement: '"joint claim construction"'
+    order: >-
+      "claim construction order" OR "claim construction memorandum" OR
+      "markman order" OR "order construing" OR "construing claim" OR
+      "construing the claims" OR "construing disputed"
+  pages_per_query: 4
+  page_size: 20
+  # PDFs with less extractable text than this are treated as scans.
+  min_text_chars: 2000
