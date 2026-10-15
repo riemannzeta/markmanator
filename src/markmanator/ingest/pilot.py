@@ -43,7 +43,7 @@ _STATEMENT_REJECT = re.compile(
 _ORDER_TOPIC = re.compile(r"claim[- ]construction|construing|markman", re.I)
 _ORDER_REJECT = re.compile(
     r"\b(?:motion|stipulat\w*|proposed|reconsider\w*|schedul\w*|transcript|tutorial|"
-    r"hearing|extend\w*|deadline|brief|statement|filed by)\b",
+    r"hearing|extend\w*|deadline|brief|statement|filed by|referr\w*|docket control)\b",
     re.I,
 )
 _PATENT_NO = re.compile(r"(?<![\d,])(?:RE\s?\d{2},\d{3}|\d{1,2},\d{3},\d{3})(?![\d,])", re.I)
@@ -186,12 +186,16 @@ def find_pilot(cl: CourtListener, uspto: USPTO, config: Config) -> PilotResult:
     pilot = config["pilot"]
     docs = harvest(cl, config)
     cases, kept_docs, patents, screen = [], [], {}, []
+    excluded = {str(k): v for k, v in (pilot.get("exclude_dockets") or {}).items()}
     for docket_id in paired_dockets(docs):
         if len(cases) >= pilot["target_cases"]:
             break
         mine = docs[docs["docket_id"] == docket_id].copy()
         first = mine.iloc[0]
         row = {"docket_id": docket_id, "court": first["court"], "case_name": first["case_name"]}
+        if docket_id in excluded:
+            screen.append(row | {"kept": False, "reason": f"excluded: {excluded[docket_id]}"})
+            continue
         mine["path"] = [str(cl.download(p)) for p in mine["filepath_local"]]
         texts = dict(zip(mine["doc_id"], (pdf_text(Path(p)) for p in mine["path"]), strict=True))
         mine["text_chars"] = [len(texts[i]) for i in mine["doc_id"]]
@@ -260,3 +264,66 @@ def find_pilot(cl: CourtListener, uspto: USPTO, config: Config) -> PilotResult:
         patents=patents_df,
         screen=pd.DataFrame(screen),
     )
+
+
+def construction_filings(
+    cl: CourtListener, cases: pd.DataFrame, known: pd.DataFrame | None = None
+) -> pd.DataFrame:
+    """Every free statement and order filing on each case's docket, attachments included.
+
+    Search hits nest at most three filings per docket, which misses the
+    exhibits that usually hold a statement's term chart. A flat document search
+    (`type=rd`) per docket returns attachments too; an attachment takes the
+    role of its docket entry. To save quota, each docket gets one broad page
+    and, if that overflows, one narrower page; `known` (the finder's documents)
+    fills any order the pages miss.
+    """
+    broad = '"claim construction" OR markman OR construing OR construction'
+    narrow = (
+        '"joint claim construction" OR "claim construction chart" OR '
+        '"claim construction statement" OR "claim construction order" OR "construing"'
+    )
+    rows = []
+    for case in cases.itertuples():
+        hits = []
+        for q in (broad, narrow):
+            page = cl.get(
+                "search/",
+                {
+                    "type": "rd",
+                    "q": f"docket_id:{case.docket_id} AND ({q})",
+                    "available_only": "on",
+                    "page_size": 100,  # the server caps pages at 20
+                    "order_by": "entry_date_filed asc",
+                },
+            )
+            hits.extend(page.get("results", []))
+            if not page.get("next"):
+                break
+        for doc in hits:
+            if doc.get("filepath_local"):
+                rows.append(
+                    {
+                        "case_id": case.case_id,
+                        "doc_id": str(doc["id"]),
+                        "entry_number": doc.get("entry_number"),
+                        "attachment_number": doc.get("attachment_number"),
+                        "entry_date": doc.get("entry_date_filed") or "",
+                        "page_count": doc.get("page_count"),
+                        "label": _label(doc)[:300],
+                        "doc_role": classify(doc),
+                        "filepath_local": doc["filepath_local"],
+                    }
+                )
+    docs = pd.DataFrame(rows)
+    if known is not None and not known.empty:
+        extra = known.rename(columns={"role": "doc_role"})[
+            [c for c in docs.columns if c in known.columns or c == "doc_role"]
+        ]
+        docs = pd.concat([docs, extra], ignore_index=True)
+    docs = docs.drop_duplicates("doc_id")
+    entry_role = docs.groupby(["case_id", "entry_number"])["doc_role"].agg(
+        lambda roles: next((r for r in roles if isinstance(r, str)), None)
+    )
+    docs = docs.join(entry_role.rename("role"), on=["case_id", "entry_number"])
+    return docs[docs["role"].notna()].drop(columns="doc_role").reset_index(drop=True)

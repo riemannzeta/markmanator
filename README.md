@@ -8,7 +8,7 @@ log O_post = log O_ord + Σ_k λ_k log B_k
 
 Drafters move B; courts set λ. The pipeline stores every Bayes factor before applying any λ, so each doctrinal regime reweights the same evidence without re-querying models. Probabilities mean "predicted odds under stated doctrinal weights," conditional on the listed candidates. The tool is a research instrument, not a litigation oracle.
 
-The full design is in [docs/plan.md](docs/plan.md). Phase 0 status is in [docs/phase0_gate.md](docs/phase0_gate.md), and the draft falsification criteria are in [docs/preregistration.md](docs/preregistration.md).
+The full design is in [docs/plan.md](docs/plan.md). Gate reports are in [docs/phase0_gate.md](docs/phase0_gate.md) and [docs/phase1_gate.md](docs/phase1_gate.md), and the registered falsification criteria are in [docs/preregistration.md](docs/preregistration.md).
 
 ## Quick start
 
@@ -18,6 +18,7 @@ uv run markmanator demo           # run aggregation and diagnostics on a synthet
 uv run markmanator config         # configuration hash and λ tables
 uv run markmanator check-access   # probe CourtListener, USPTO, and credentials
 uv run markmanator find-pilot     # find 20 pilot cases with free filings and patent text
+uv run markmanator parse-pilot    # terms, proposals, and rulings for the pilot cases
 uv run pytest
 ```
 
@@ -31,6 +32,7 @@ The demo's term shows the point of the sweep. Ordinary meaning favors the broad 
 | `diagnose --data DIR [--regime R]` | the same, plus channel_votes | `DIR/diagnostics/`: dispersion, paraphrase stability, loops, channel agreement, SNR, `run.json` |
 | `check-access` | configured sources and env credentials | nothing |
 | `find-pilot [--raw DIR] [--out DIR]` | CourtListener RECAP, USPTO ODP | `data/raw/` download cache; `data/pilot/`: cases, documents, patents, screen, `run.json` |
+| `parse-pilot [--data DIR] [--elicit]` | pilot cases; statement and order filings | `DIR/extractions/` (prompts and JSON per case), terms, candidates, outcomes, `parse_run.json` |
 | `demo [--out DIR]` | nothing | synthetic tables, then both reports |
 
 Every command accepts `--config overlay.yaml`, which overrides the packaged defaults; the resolved configuration's hash goes into each `run.json`.
@@ -39,7 +41,7 @@ Every command accepts `--config overlay.yaml`, which overrides the packaged defa
 
 | Stage (plan) | Module | Status |
 | --- | --- | --- |
-| 1. Ingest | `ingest/` | Cached, rate-limited CourtListener and USPTO connectors; pilot case finder. Term parsing is Phase 1 |
+| 1. Ingest | `ingest/` | Cached, rate-limited CourtListener and USPTO connectors; pilot case finder; agent extraction of terms, proposals, and rulings (Phase 1) |
 | 2. Segment | `segment/` | Paragraph splitting; channel tagging by agent vote |
 | 3. Generate candidates | — | Phase 4 |
 | 4. Detect mismatch | — | Phase 4 |

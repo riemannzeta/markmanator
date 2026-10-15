@@ -194,3 +194,10 @@ pilot:
   page_size: 20
   # PDFs with less extractable text than this are treated as scans.
   min_text_chars: 2000
+  # Dockets left out after screening, with the reason (docs/phase1_gate.md).
+  exclude_dockets:
+    59930139: no free term chart (Exhibit A to the joint statement not in RECAP)
+    68006160: no free term chart (Exhibits A and B not in RECAP)
+    18754216: no free term chart (joint chart D.I. 90-2 not in RECAP)
+    63378313: no free term chart (Exhibits A1-A4 to the P.R. 4-5(d) chart not in RECAP)
+    64861664: no free term chart (Exhibit 1 to the P.R. 4-5(d) chart not in RECAP)
