@@ -136,3 +136,31 @@ def test_compare_statements_flags_missing_and_changed_fields():
 )
 def test_is_plain_meaning(text, plain):
     assert cx.is_plain_meaning(text) is plain
+
+
+def test_earlier_statement_terms_are_flagged_and_order_fills_missing_proposals():
+    statement = {
+        "terms": [
+            term("kept term") | {"source_entry": "84-1"},
+            term("dropped term") | {"source_entry": "55"},
+            term("chart missing", p="", d="") | {"source_entry": "84"},
+        ],
+        "withdrawn_terms": [],
+        "notes": "",
+    }
+    restated = ruling("chart missing", ruling="construed", court="a thing", adopted="plaintiff")
+    restated |= {"plaintiff_proposal": "a thing", "defendant_proposal": "a widget"}
+    out = cx.case_tables("c", statement, {"rulings": [restated], "notes": ""})
+    assert list(out["terms"]["in_final_statement"]) == [True, False, True]
+    filled = out["candidates"].query("term_id == 'c#t03'")
+    assert list(filled["proposal_source"]) == ["order", "order"]
+    assert set(out["candidates"].query("term_id == 'c#t01'")["proposal_source"]) == {"statement"}
+
+
+def test_unreached_rulings_adopt_nothing():
+    out = cx.case_tables(
+        "c",
+        {"terms": [term("moot term")], "withdrawn_terms": [], "notes": ""},
+        {"rulings": [ruling("moot term", ruling="not_reached", adopted="neither")], "notes": ""},
+    )
+    assert out["outcomes"]["adopted_from"].tolist() == ["none"]

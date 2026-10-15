@@ -35,7 +35,7 @@ RULINGS = [
     "agreed",
     "not_reached",
 ]
-ADOPTED_FROM = ["plaintiff", "defendant", "both", "neither"]
+ADOPTED_FROM = ["plaintiff", "defendant", "both", "neither", "none"]  # none: no ruling
 
 
 def _obj(props: dict[str, Any]) -> dict[str, Any]:
@@ -249,6 +249,8 @@ def case_tables(
     when a statement exhibit is missing from RECAP.
     """
     st_terms = statement["terms"]
+    entries = [_entry_no(t.get("source_entry", "")) for t in st_terms]
+    final_entry = max((e for e in entries if e is not None), default=None)
     rulings = order["rulings"] if order else []
     matched = match_terms([t["term"] for t in st_terms], [r["term"] for r in rulings])
     terms, cands, outcomes = [], [], []
@@ -268,10 +270,18 @@ def case_tables(
                 "claims": t.get("claims", ""),
                 "term_source": source,
                 "source_entry": t.get("source_entry", ""),
+                # Terms only in an earlier statement were dropped from the dispute
+                # unless the court still ruled on them.
+                "in_final_statement": source == "order"
+                or final_entry is None
+                or _entry_no(t.get("source_entry", "")) in (None, final_entry),
             }
         )
         for side in ("plaintiff", "defendant"):
-            text = t.get(f"{side}_proposal", "")
+            text, origin = t.get(f"{side}_proposal", ""), source
+            if not text and ruling is not None:
+                # A statement exhibit missing from RECAP: take the order's restatement.
+                text, origin = ruling.get(f"{side}_proposal", ""), "order"
             if text:
                 cands.append(
                     {
@@ -281,6 +291,7 @@ def case_tables(
                         "source": "party_a" if side == "plaintiff" else "party_b",
                         "axis": "plain_meaning" if is_plain_meaning(text) else "",
                         "cluster_id": "",
+                        "proposal_source": origin,
                     }
                 )
         if ruling is not None:
@@ -292,7 +303,9 @@ def case_tables(
                     "final_cand_id": _final_cand(term_id, ruling),
                     "equivalence_score": float("nan"),
                     "ruling": ruling["ruling"],
-                    "adopted_from": ruling["adopted_from"],
+                    "adopted_from": (
+                        "none" if ruling["ruling"] == "not_reached" else ruling["adopted_from"]
+                    ),
                     "order_term": ruling["term"],
                     "match_score": term_similarity(t["term"], ruling["term"]),
                     "page": ruling.get("page", ""),
@@ -321,6 +334,12 @@ def case_tables(
         "candidates": pd.DataFrame(cands),
         "outcomes": pd.DataFrame(outcomes),
     }
+
+
+def _entry_no(text: str) -> int | None:
+    """Docket entry number from '84', '84-1', or 'Dkt. 84, attachment 1'."""
+    m = re.search(r"\d+", text or "")
+    return int(m.group()) if m else None
 
 
 def _final_cand(term_id: str, ruling: dict[str, Any]) -> str:
