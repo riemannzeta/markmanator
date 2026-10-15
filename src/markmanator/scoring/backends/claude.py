@@ -24,6 +24,8 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # The cloud environment reserves ANTHROPIC_API_KEY for Claude Code's own sign-in
 # and does not pass it to sessions, so the project's key goes under its own name.
 KEY_ENV = ["MARKMANATOR_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"]
+# A key not scoped to a workspace must name one on every request.
+WORKSPACE_ENV = ["MARKMANATOR_ANTHROPIC_WORKSPACE_ID", "ANTHROPIC_WORKSPACE_ID"]
 CACHE_MARK = "\n<<<cache>>>\n"
 
 
@@ -60,7 +62,11 @@ class ClaudeElicitor:
             key = first_env(KEY_ENV)
             if not key:
                 raise RuntimeError(f"no Anthropic API key: set one of {KEY_ENV}")
-            client = anthropic.Anthropic(api_key=key, max_retries=max_retries)
+            workspace = first_env(WORKSPACE_ENV)
+            headers = {"anthropic-workspace-id": workspace} if workspace else None
+            client = anthropic.Anthropic(
+                api_key=key, max_retries=max_retries, default_headers=headers
+            )
         self.client = client
         self.model = model
         self.effort = effort

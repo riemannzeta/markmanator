@@ -30,8 +30,8 @@ def _manifest(config: Config, tables: dict[str, pd.DataFrame], command: str) -> 
         "markmanator_version": version("markmanator"),
         "config_hash": config.hash,
         "config_source": config.source,
-        "models": sorted(m["model"].dropna().unique().tolist()),
-        "prompt_ids": sorted(m["prompt_id"].dropna().unique().tolist()),
+        "models": sorted(m["model"].dropna().unique().tolist()) if "model" in m else [],
+        "prompt_ids": sorted(m["prompt_id"].dropna().unique().tolist()) if "prompt_id" in m else [],
     }
 
 
