@@ -1,6 +1,6 @@
-# Pre-registered falsification criteria (DRAFT)
+# Pre-registered falsification criteria
 
-**Status: draft for sign-off.** The plan names the results that would show the approach fails; this document turns each into a test with a threshold. Every number marked *proposed* awaits approval. The approved version must be committed before anyone examines outcome data from Phase 1. The commit timestamp then serves as the registration date.
+**Status: registered 2026-10-15.** Michael Frank Martin approved the thresholds as drafted. The plan names the results that would show the approach fails; this document turns each into a test with a threshold. This commit's timestamp is the registration date: it precedes any reading of the pilot's adopted constructions. The claim construction orders were downloaded on 2026-10-14 and read only by a regex for patent numbers.
 
 λ stays fixed from doctrine (the configuration's default tables) throughout. Outcomes test the model and never train it.
 
@@ -16,7 +16,7 @@ Intervals are 95% bootstrap intervals, resampling cases (so that a case's terms 
 
 ## Results that would falsify the approach
 
-| # | Criterion (plan) | Test | Falsified when (*proposed*) |
+| # | Criterion (plan) | Test | Falsified when |
 | --- | --- | --- | --- |
 | A1 | Paraphrase instability swamps differences between constructions | Paraphrase SD of total log B against the gap between rival constructions, per term (`diagnostics.paraphrase`) | SD ≥ gap on more than half of pilot terms. This is also the Phase 3 stop rule. |
 | A2 | Recalibrated posteriors show a flat calibration curve | Fit isotonic recalibration on a calibration split, then on the test split regress the top-1 outcome on logit(recalibrated p) | The slope's interval includes 0, **or** the Brier skill score against the chance forecast is ≤ 0 |
@@ -28,7 +28,7 @@ A5 sets a high bar: the district judge's accuracy against the Federal Circuit eq
 
 ## Results that would falsify parts of the model
 
-| # | Criterion (plan) | Test | Falsified when (*proposed*) |
+| # | Criterion (plan) | Test | Falsified when |
 | --- | --- | --- | --- |
 | B1 | No single doctrinal weighting exists | Intersect revealed-λ regions across Phillips-era cases | The intersection is empty after removing the 10% of cases that constrain it most |
 | B2 | Weights belong to judges, not doctrine | Permutation test of revealed-λ distance within against between judges (and Federal Circuit panels) | p < 0.05 with between-judge variance above 25% of the total |
