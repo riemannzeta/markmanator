@@ -110,6 +110,70 @@ def cmd_find_pilot(args: argparse.Namespace) -> int:
     return 0 if len(result.cases) >= config["pilot"]["target_cases"] else 1
 
 
+def cmd_parse_pilot(args: argparse.Namespace) -> int:
+    from markmanator.ingest import constructions as cx
+    from markmanator.ingest.courtlistener import CourtListener
+    from markmanator.ingest.pilot import construction_filings
+
+    config = load_config(args.config)
+    cases = tbl.read("cases", args.data)  # keeps the finder's docket_id and case_name
+    known = pd.read_parquet(args.data / "pilot_documents.parquet")
+    cl = CourtListener(config, args.raw, max_wait=args.max_wait)
+    docs = construction_filings(cl, cases, known)
+    docs["path"] = [str(cl.download(p)) for p in docs["filepath_local"]]
+    docs.drop(columns="path").to_parquet(args.data / "construction_filings.parquet", index=False)
+
+    out = args.data / "extractions"
+    elicitor = None
+    if args.elicit:
+        from markmanator.scoring.backends import ClaudeElicitor
+
+        elicitor = ClaudeElicitor.from_config(config["scoring"]["elicitation"])
+    missing = []
+    for (case_id, kind), (prompt, prompt_id) in cx.prepare_prompts(cases, docs).items():
+        prompt_path = out / cx._slug(case_id) / f"{kind}.prompt.md"
+        prompt_path.parent.mkdir(parents=True, exist_ok=True)
+        prompt_path.write_text(prompt)
+        if cx.load_extraction(out, case_id, kind) is not None:
+            continue
+        if elicitor is None:
+            missing.append(str(prompt_path))
+            continue
+        result = elicitor.ask(prompt, cx.SCHEMAS[kind])
+        data = result.data | {"model": result.model, "prompt_id": prompt_id}
+        cx.save_extraction(data, kind, out, case_id)
+
+    frames: dict[str, list[pd.DataFrame]] = {"terms": [], "candidates": [], "outcomes": []}
+    for case_id in cases["case_id"]:
+        statement = cx.load_extraction(out, case_id, "statement") or {"terms": []}
+        order = cx.load_extraction(out, case_id, "order")
+        for name, df in cx.case_tables(case_id, statement, order).items():
+            frames[name].append(df)
+    tables = {name: pd.concat(dfs, ignore_index=True) for name, dfs in frames.items()}
+    for name, df in tables.items():
+        if not df.empty:
+            tbl.write(df, name, args.data)
+    manifest = {
+        "command": "parse-pilot",
+        "created": datetime.now(UTC).isoformat(timespec="seconds"),
+        "markmanator_version": version("markmanator"),
+        "config_hash": config.hash,
+        "config_source": config.source,
+        "extractions_missing": missing,
+    } | {name: len(df) for name, df in tables.items()}
+    (args.data / "parse_run.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    t, o = tables["terms"], tables["outcomes"]
+    print(
+        f"{len(t)} terms ({int(t['disputed'].sum()) if not t.empty else 0} disputed), "
+        f"{len(tables['candidates'])} party proposals, {len(o)} rulings matched"
+    )
+    if missing:
+        print(f"{len(missing)} extraction(s) missing; prompts written:")
+        print("\n".join(missing))
+        return 1
+    return 0
+
+
 def cmd_aggregate(args: argparse.Namespace) -> int:
     from markmanator.aggregate import aggregate
 
@@ -200,6 +264,19 @@ def main(argv: list[str] | None = None) -> int:
         "--max-wait", type=float, default=900.0, help="longest pause for rate limits, seconds"
     )
     p.set_defaults(func=cmd_find_pilot)
+
+    p = sub.add_parser(
+        "parse-pilot", help="extract terms, proposals, and rulings for the pilot cases"
+    )
+    p.add_argument("--raw", type=Path, default=Path("data/raw"), help="download cache")
+    p.add_argument("--data", type=Path, default=Path("data/pilot"))
+    p.add_argument("--max-wait", type=float, default=900.0)
+    p.add_argument(
+        "--elicit",
+        action="store_true",
+        help="ask Claude for missing extractions (needs ANTHROPIC_API_KEY)",
+    )
+    p.set_defaults(func=cmd_parse_pilot)
 
     p = sub.add_parser("aggregate", help="posteriors and λ sweep from stored tables")
     p.add_argument("--data", type=Path, required=True)
