@@ -174,14 +174,130 @@ def cmd_parse_pilot(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_score_pilot(args: argparse.Namespace) -> int:
+    import logging
+
+    from markmanator.ingest import constructions as cx
+    from markmanator.scoring import pilot as sp
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    for noisy in ("httpx", "httpx2", "anthropic"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+    config = load_config(args.config)
+    data = args.data
+    cases = pd.read_parquet(data / "cases.parquet")
+    terms = pd.read_parquet(data / "terms.parquet")
+    candidates = pd.read_parquet(data / "candidates.parquet")
+    if args.case:
+        cases = cases[cases["case_id"].isin(args.case)]
+        terms = terms[terms["case_id"].isin(args.case)]
+
+    grants = args.raw / "uspto" / "grants"
+    uspto = None
+
+    def grant_path(patent_no: str) -> Path | None:
+        nonlocal uspto
+        path = grants / f"{patent_no}.xml"
+        if path.exists() or args.offline:
+            return path if path.exists() else None
+        from markmanator.ingest.uspto import USPTO
+
+        uspto = uspto or USPTO(config, args.raw)
+        record = uspto.application(patent_no)
+        return uspto.grant_xml(record) if record else None
+
+    case_patents = {}
+    for case_id in cases["case_id"]:
+        found = []
+        for kind in ("statement", "order"):
+            ex = cx.load_extraction(data / "extractions", case_id, kind) or {}
+            for item in ex.get("terms", []) + ex.get("rulings", []):
+                found += item.get("patents", [])
+        case_patents[case_id] = found
+    plan, skipped = sp.plan_terms(terms, candidates, cases, grant_path, case_patents)
+    if args.limit:
+        plan = plan.groupby("case_id").head(args.limit)
+    out = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    plan.to_parquet(out / "plan.parquet", index=False)
+    skipped.to_parquet(out / "skipped.parquet", index=False)
+    elicit_cfg = config["scoring"]["elicitation"]
+    agents = elicit_cfg["agents"]
+    print(
+        f"{len(plan)} terms to score in {plan['case_id'].nunique()} case(s) across "
+        f"{plan['patent_no'].nunique()} patent(s); {len(skipped)} passed over"
+    )
+    if not skipped.empty:
+        print(skipped["reason"].str.replace(r" \(.*", "", regex=True).value_counts().to_string())
+    print("Requests:", sp.request_count(plan, len(agents)))
+    if args.dry_run:
+        return 0
+
+    elicitor = None
+    if not args.offline:
+        from markmanator.scoring.backends import ClaudeElicitor
+
+        elicitor = ClaudeElicitor.from_config(elicit_cfg)
+    store = sp.ResponseStore(
+        elicitor,
+        out / "responses",
+        model=elicit_cfg["model"],
+        effort=elicit_cfg["effort"],
+        offline=args.offline,
+    )
+    result = sp.score(
+        plan,
+        store,
+        agents,
+        config.data,
+        grant_path,
+        workers=args.workers,
+        prior_floor=elicit_cfg["prior_floor"],
+    )
+    for name in ["candidates", "passages", "measurements", "priors", "channel_votes"]:
+        df = getattr(result, name)
+        if not df.empty:
+            tbl.write(df, name, out)
+    if not result.failures.empty:
+        result.failures.to_parquet(out / "failures.parquet", index=False)
+    usage = sp.usage_summary(out / "responses")
+    manifest = _manifest(config, {"measurements": result.measurements}, "score-pilot") | {
+        "terms": len(plan),
+        "skipped": len(skipped),
+        "requests_asked": store.asked,
+        "requests_served_from_disk": store.served,
+        "failures": len(result.failures),
+        "usage": json.loads(usage.to_json()) if not usage.empty else {},
+    }
+    (out / "run.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(f"Asked {store.asked} new request(s); {store.served} served from disk.")
+    if not usage.empty:
+        print(usage.to_string())
+    if not result.failures.empty:
+        print(f"{len(result.failures)} request(s) failed; see {out / 'failures.parquet'}")
+        return 1
+    return 0
+
+
 def cmd_aggregate(args: argparse.Namespace) -> int:
     from markmanator.aggregate import aggregate
 
     config = load_config(args.config)
     tables = _read_tables(args.data)
     result = aggregate(tables, config, args.regime or None)
+    out = args.out or args.data / "aggregate"
+    if args.check:
+        # Phase 2 gate: stored measurements must reproduce the stored posteriors exactly.
+        stored = pd.read_parquet(out / "posteriors.parquet")
+        fresh = result.posteriors.reset_index(drop=True)
+        same = stored.shape == fresh.shape and stored.astype(str).equals(fresh.astype(str))
+        same = same and np.array_equal(
+            stored["probability"].to_numpy(), fresh["probability"].to_numpy()
+        )
+        print(f"Posteriors reproduce exactly: {same} ({len(fresh)} rows)")
+        return 0 if same else 1
     _write_outputs(
-        args.out or args.data / "aggregate",
+        out,
         {"posteriors": result.posteriors, "rivals": result.rivals, "win_share": result.win_share},
         _manifest(config, tables, "aggregate"),
     )
@@ -236,7 +352,7 @@ def cmd_demo(args: argparse.Namespace) -> int:
     for name, df in synthetic_tables().items():
         tbl.write(df, name, data)
     print(f"Synthetic tables written to {data}/ (invented data, no real case).")
-    ns = argparse.Namespace(config=args.config, data=data, out=None, regime=[])
+    ns = argparse.Namespace(config=args.config, data=data, out=None, regime=[], check=False)
     cmd_aggregate(ns)
     print()
     cmd_diagnose(argparse.Namespace(config=args.config, data=data, out=None, regime="phillips"))
@@ -278,10 +394,28 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.set_defaults(func=cmd_parse_pilot)
 
+    p = sub.add_parser(
+        "score-pilot", help="elicit priors and Bayes factors for the pilot's party proposals"
+    )
+    p.add_argument("--data", type=Path, default=Path("data/pilot"))
+    p.add_argument("--raw", type=Path, default=Path("data/raw"), help="download cache")
+    p.add_argument("--out", type=Path, default=Path("data/pilot/scoring"))
+    p.add_argument("--case", action="append", help="repeatable; default: every pilot case")
+    p.add_argument("--limit", type=int, help="score at most this many terms per case")
+    p.add_argument("--workers", type=int, default=8, help="concurrent requests")
+    p.add_argument("--dry-run", action="store_true", help="plan and count requests only")
+    p.add_argument("--offline", action="store_true", help="build tables from stored responses only")
+    p.set_defaults(func=cmd_score_pilot)
+
     p = sub.add_parser("aggregate", help="posteriors and λ sweep from stored tables")
     p.add_argument("--data", type=Path, required=True)
     p.add_argument("--out", type=Path)
     p.add_argument("--regime", action="append", help="repeatable; default: every regime")
+    p.add_argument(
+        "--check",
+        action="store_true",
+        help="recompute and compare with the stored posteriors instead of writing",
+    )
     p.set_defaults(func=cmd_aggregate)
 
     p = sub.add_parser(
