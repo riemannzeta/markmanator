@@ -303,3 +303,11 @@ def test_mismatch_skips_clauses_and_the_claims_own_words():
     assert not detect("t", "saturation threshold value", spec, sat, ratio=5.0)["mismatch_flag"]
     clause = detect("t", "means for routing a call to an endpoint", spec, sc, ratio=5.0)
     assert not clause["eligible"] and not clause["mismatch_flag"]
+
+
+def test_bracketed_passage_ids_resolve():
+    from markmanator.scoring.bayes_factor import _resolve_id
+
+    ids = ["1234567:p0002", "1234567:c001"]
+    assert _resolve_id("[1234567:p0002]", ids) == "1234567:p0002"
+    assert _resolve_id("c001", ids) == "1234567:c001"

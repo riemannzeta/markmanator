@@ -108,7 +108,11 @@ def _resolve_id(pid: str, ids: list[str]) -> str:
 
     In about 2% of the pilot's responses the agent dropped the "<patent>:"
     prefix from every id it cited, which would silently record them all as 0.
+    Agents also sometimes keep the listing's brackets ("[1234567:p0002]").
     """
+    if pid in ids:
+        return pid
+    pid = pid.strip().strip("[]").strip()
     if pid in ids:
         return pid
     matches = [i for i in ids if i.endswith(f":{pid}")]
