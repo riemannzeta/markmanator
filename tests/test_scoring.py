@@ -130,6 +130,15 @@ def test_bayes_factor_records_unlisted_passages_as_zero():
     assert got == {"p1": 1.5, "p2": 0.0}
 
 
+def test_bayes_factor_restores_a_dropped_patent_prefix():
+    passages = PASSAGES.assign(passage_id=["1234567:p1", "1234567:p2"])
+    el, _ = elicitor({"passages": [{"passage_id": "p2", "log_bf": 1.5, "reason": "r"}]})
+    agent = {"agent_id": "a", "order_seed": 1}
+    rows = elicit_bayes_factors(el, agent, "t", "c", "x", ("A", "a"), ("B", "b"), passages)
+    got = dict(zip(rows["passage_id"], rows["log_bf"].abs(), strict=True))
+    assert got == {"1234567:p1": 0.0, "1234567:p2": 1.5}
+
+
 def test_bayes_factor_passages_form_a_shared_prefix():
     """Two terms on the same patent send the same passage block to one agent."""
     el, messages = elicitor({"passages": []})
