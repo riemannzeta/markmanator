@@ -180,7 +180,8 @@ def test_paired_dockets_need_both_roles_and_alternate_courts():
 
 
 def test_validation_searches_recent_filings_in_every_court():
-    section = load_config()["validation"]
+    overlay = Path(__file__).parents[1] / "configs" / "validation.yaml"
+    section = load_config(overlay)["validation"]
     searches = pilot._searches(section)
     assert len(searches) == len(section["courts"]) * 2 + 2
     recent = {query: params for court, query, _, params in searches if court is None}
@@ -202,6 +203,12 @@ def test_tier2_overlay_changes_only_courtlistener_limits():
         "rate_limits"
     ]
     assert tier2.data == default.data
+
+
+def test_packaged_config_hash_matches_the_phase2_posteriors():
+    # The Phase 2 posteriors store this hash, and `aggregate --check` compares
+    # it; new settings belong in an overlay under configs/.
+    assert load_config().hash == "73926986f0038f99"
 
 
 def test_find_pilot_skips_excluded_dockets_before_fetching(monkeypatch):

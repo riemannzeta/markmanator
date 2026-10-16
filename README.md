@@ -20,6 +20,7 @@ uv run markmanator check-access   # probe CourtListener, USPTO, and credentials
 uv run markmanator find-pilot     # find 20 pilot cases with free filings and patent text
 uv run markmanator parse-pilot    # terms, proposals, and rulings for the pilot cases
 uv run markmanator score-pilot    # priors and Bayes factors for the pilot's party proposals
+uv run markmanator paraphrase-pilot  # restate the proposals and score them again (Phase 3)
 uv run pytest
 ```
 
@@ -29,10 +30,11 @@ The demo's term shows the point of the sweep. Ordinary meaning favors the broad 
 
 | Command | Reads | Writes |
 | --- | --- | --- |
+| `paraphrase-pilot [--paraphrases N] [--replicates N] [--dry-run] [--offline]` | `data/pilot/scoring/` plan and tables; grant XML | `data/pilot/stability/`: restatements and judges' votes, restated pairs, measurements (canonical, restated, and replicate runs), copies of the other tables, `run.json` |
 | `aggregate --data DIR [--regime R ...] [--check]` | candidates, priors, measurements, passages | `DIR/aggregate/`: posteriors, worst-case rivals and flip hyperplanes, win shares, `run.json`; `--check` recomputes and compares with the stored posteriors instead |
 | `diagnose --data DIR [--regime R]` | the same, plus channel_votes | `DIR/diagnostics/`: dispersion, paraphrase stability, loops, channel agreement, SNR, `run.json` |
 | `check-access` | configured sources and env credentials | nothing |
-| `find-pilot [--raw DIR] [--out DIR]` | CourtListener RECAP, USPTO ODP | `data/raw/` download cache; `data/pilot/`: cases, documents, patents, screen, `run.json` |
+| `find-pilot [--raw DIR] [--out DIR] [--section pilot\|validation]` | CourtListener RECAP, USPTO ODP | `data/raw/` download cache; `OUT/`: cases, documents, patents, screen, `run.json`. `--section validation` (with `--config configs/validation.yaml`) screens Phase 5's corpus, test split first; exit code 75 means the daily budget ran out and a rerun resumes from the cache |
 | `parse-pilot [--data DIR] [--elicit]` | pilot cases; statement and order filings | `DIR/extractions/` (prompts and JSON per case), terms, candidates, outcomes, `parse_run.json` |
 | `score-pilot [--case C ...] [--limit N] [--dry-run] [--offline]` | pilot terms and candidates; grant XML | `data/pilot/scoring/`: every model response under `responses/`, plan, skipped terms, candidates, passages, priors, measurements, channel_votes, `run.json` |
 | `demo [--out DIR]` | nothing | synthetic tables, then both reports |
@@ -51,7 +53,7 @@ Every command accepts `--config overlay.yaml`, which overrides the packaged defa
 | 4. Detect mismatch | — | Phase 4 |
 | 5. Score | `scoring/` | Elicitation backend (Claude, structured outputs, prompt caching) for priors and Bayes factors; pilot runner with a resumable response store (Phase 2); likelihood backend not built |
 | 6. Aggregate | `aggregate/` | Per-channel scores, regimes, normalization, λ sweep, exact determinacy |
-| 7. Diagnose | `diagnostics/` | Dispersion, paraphrase stability, loop coherence, channel disagreement, SNR; bifurcation in Phase 4 |
+| 7. Diagnose | `diagnostics/` | Dispersion, paraphrase stability against a same-prompt replicate, loop coherence, channel disagreement, SNR (Phase 3); bifurcation in Phase 4 |
 | 8. Validate | — | Phase 5 |
 
 ## How aggregation works

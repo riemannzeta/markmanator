@@ -201,28 +201,3 @@ pilot:
     18754216: no free term chart (joint chart D.I. 90-2 not in RECAP)
     63378313: no free term chart (Exhibits A1-A4 to the P.R. 4-5(d) chart not in RECAP)
     64861664: no free term chart (Exhibit 1 to the P.R. 4-5(d) chart not in RECAP)
-
-# Validation corpus (plan, Phase 5). Screened like the pilot, with a deeper
-# search. Every case whose claim construction order issued on or after
-# `test_after` belongs to the test split (docs/preregistration.md); the
-# scoring model's knowledge cutoff is June 2026. Post-cutoff orders are rare
-# in four districts, so `recent` searches every district court for them, and
-# the finder screens those dockets first. The pilot's 20 cases qualify again.
-validation:
-  target_cases: 240          # about a fifth are expected to lack a free term chart
-  test_after: "2026-07-01"
-  courts: [cand, txed, ded, txwd]
-  software_cpc: [G06F, G06Q, H04L, G06N]
-  queries:
-    statement: '"joint claim construction"'
-    order: >-
-      "claim construction order" OR "claim construction memorandum" OR
-      "markman order" OR "order construing" OR "construing claim" OR
-      "construing the claims" OR "construing disputed"
-  pages_per_query: 25
-  page_size: 20
-  recent:
-    courts: null             # every court
-    pages_per_query: 10
-  min_text_chars: 2000
-  exclude_dockets: {}

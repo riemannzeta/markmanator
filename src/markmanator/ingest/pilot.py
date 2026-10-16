@@ -234,7 +234,7 @@ def find_pilot(
     cases, kept_docs, patents, screen = [], [], {}, []
     excluded = {
         str(k): v
-        for sec in {"pilot", section}
+        for sec in sorted({"pilot", section})
         for k, v in (config[sec].get("exclude_dockets") or {}).items()
     }
     for docket_id in paired_dockets(docs, test_after):
