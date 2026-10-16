@@ -504,7 +504,7 @@ def cmd_candidates_pilot(args: argparse.Namespace) -> int:
         result.spec_reports.to_json(out / "spec_reports.jsonl", orient="records", lines=True)
     usage = sp.usage_summary(out / "responses")
     cov = result.coverage
-    manifest = _manifest(config, {"candidates": result.candidates}, "candidates-pilot") | {
+    manifest = _manifest(config, {"measurements": result.candidates}, "candidates-pilot") | {
         "terms": len(plan),
         "generators": [a["agent_id"] for a in agents],
         "judges": args.judges,
@@ -539,6 +539,205 @@ def cmd_candidates_pilot(args: argparse.Namespace) -> int:
         print(usage.to_string())
     if not result.failures.empty:
         print(f"{len(result.failures)} request(s) failed; see {out / 'failures.parquet'}")
+        return 1
+    return 0
+
+
+def cmd_rounds_pilot(args: argparse.Namespace) -> int:
+    import logging
+    import shutil
+
+    from markmanator.candidates import pilot as cp
+    from markmanator.candidates import rounds as rd
+    from markmanator.ingest import constructions as cx
+    from markmanator.scoring import pilot as sp
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    for noisy in ("httpx", "httpx2", "anthropic"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+    config = load_config(args.config)
+    data, out = args.data, args.out
+    cases = pd.read_parquet(data / "cases.parquet")
+    terms = pd.read_parquet(data / "terms.parquet")
+    outcomes = pd.read_parquet(data / "outcomes.parquet")
+    proposals = pd.read_parquet(data / "candidates.parquet")
+    proposals = proposals[proposals["proposal_source"] == "statement"]
+    if args.case:
+        cases = cases[cases["case_id"].isin(args.case)]
+        terms = terms[terms["case_id"].isin(args.case)]
+    grants = args.raw / "uspto" / "grants"
+
+    def grant_path(patent_no: str) -> Path | None:
+        path = grants / f"{patent_no}.xml"
+        return path if path.exists() else None
+
+    case_patents = {}
+    for case_id in cases["case_id"]:
+        found = []
+        for kind in ("statement", "order"):
+            ex = cx.load_extraction(data / "extractions", case_id, kind) or {}
+            for item in ex.get("terms", []) + ex.get("rulings", []):
+                found += item.get("patents", [])
+        case_patents[case_id] = found
+    plan = cp.plan_terms(terms, proposals, cases, grant_path, case_patents)
+    plan = plan.dropna(subset=["patent_no"])
+    if args.ruled_only:
+        ruled = outcomes[outcomes["ruling"].isin(cp.COVERAGE_RULINGS)]["term_id"]
+        plan = plan[plan["term_id"].isin(ruled)]
+    if args.limit:
+        plan = plan.groupby("case_id").head(args.limit)
+    elicit_cfg = config["scoring"]["elicitation"]
+    cand_cfg = config["candidates"]
+    agents = elicit_cfg["agents"]
+    generators = agents[: min(args.generators, cand_cfg["max_rounds"])]
+    print(
+        f"{len(plan)} terms in {plan['case_id'].nunique()} case(s); up to "
+        f"{len(generators)} round(s); tolerance {cand_cfg['stopping_tolerance']}"
+    )
+    if args.dry_run:
+        return 0
+
+    # Earlier runs' stored responses answer identical requests for free.
+    responses = out / "responses"
+    for src in args.reuse or []:
+        for path in Path(src).glob("*/*.json"):
+            dest = responses / path.parent.name / path.name
+            if not dest.exists():
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, dest)
+
+    generator = judge = None
+    if not args.offline:
+        from markmanator.scoring.backends import ClaudeElicitor
+
+        generator = ClaudeElicitor.from_config(elicit_cfg)
+        judge = ClaudeElicitor.from_config(elicit_cfg | {"effort": args.judge_effort})
+    store = sp.ResponseStore(
+        generator,
+        responses,
+        model=elicit_cfg["model"],
+        effort=elicit_cfg["effort"],
+        offline=args.offline,
+    )
+    judge_store = sp.ResponseStore(
+        judge,
+        responses,
+        model=elicit_cfg["model"],
+        effort=args.judge_effort,
+        offline=args.offline,
+    )
+    votes_path = args.scoring / "channel_votes.parquet"
+    scorer = rd.Scorer(
+        store,
+        agents,
+        config,
+        regime=args.regime,
+        prior_floor=elicit_cfg["prior_floor"],
+        channel_votes=pd.read_parquet(votes_path) if votes_path.exists() else None,
+    )
+    if scorer.channel_votes is None:
+        scorer.channel_votes = pd.DataFrame(columns=["passage_id", "agent_id", "channel"])
+    result = rd.run(
+        plan,
+        proposals,
+        outcomes,
+        store,
+        judge_store,
+        generators,
+        scorer,
+        grant_path,
+        n_judges=args.judges,
+        majority=args.majority,
+        tolerance=cand_cfg["stopping_tolerance"],
+        workers=args.workers,
+    )
+    # Mismatched terms: synonymy judgments and both branches' Bayes factors.
+    from markmanator.mismatch import branch as br
+
+    mm = result.mismatch
+    flagged = mm[mm["mismatch_flag"]] if not mm.empty else mm
+    branches = {}
+    if not flagged.empty and not result.measurements.empty:
+        branches = br.run(
+            flagged,
+            plan,
+            result.scored,
+            result.measurements,
+            result.priors,
+            result.passages,
+            cp.passages_for(plan, grant_path),
+            store,
+            agents,
+            config,
+            list(config["regimes"]),
+            workers=args.workers,
+        )
+    out.mkdir(parents=True, exist_ok=True)
+    plan.to_parquet(out / "plan.parquet", index=False)
+    for name, df in branches.items():
+        if not df.empty:
+            df.to_parquet(out / f"{name}.parquet", index=False)
+    tbl.write(result.scored, "candidates", out)
+    for name in ["measurements", "priors", "passages", "channel_votes"]:
+        df = getattr(result, name)
+        if not df.empty:
+            tbl.write(df, name, out)
+    for name in [
+        "candidates",
+        "pair_votes",
+        "round_priors",
+        "rounds",
+        "round_posteriors",
+        "mismatch",
+        "coverage",
+        "failures",
+    ]:
+        df = getattr(result, name)
+        if not df.empty:
+            df.to_parquet(
+                out / f"{'clusters' if name == 'candidates' else name}.parquet", index=False
+            )
+    if not result.spec_reports.empty:
+        result.spec_reports.to_json(out / "spec_reports.jsonl", orient="records", lines=True)
+    usage = sp.usage_summary(responses)
+    rounds, cov = result.rounds, result.coverage
+    final = rounds[rounds["final"]] if not rounds.empty else rounds
+    manifest = _manifest(config, {"measurements": result.measurements}, "rounds-pilot") | {
+        "terms": len(plan),
+        "generators": [a["agent_id"] for a in generators],
+        "scoring_agents": [a["agent_id"] for a in agents],
+        "regime": args.regime,
+        "tolerance": cand_cfg["stopping_tolerance"],
+        "judges": args.judges,
+        "majority": args.majority,
+        "judge_effort": args.judge_effort,
+        "scored_candidates": len(result.scored),
+        "settled": int(final["settled"].astype(bool).sum()) if not final.empty else 0,
+        "incomplete": int(final["incomplete"].sum()) if not final.empty else 0,
+        "coverage_terms": len(cov),
+        "covered": int(cov["covered"].sum()) if not cov.empty else 0,
+        "requests_asked": store.asked + judge_store.asked,
+        "requests_served_from_disk": store.served + judge_store.served,
+        "mismatch_flags": len(flagged),
+        "bifurcated": int(branches["bifurcation"]["bifurcated"].sum())
+        if branches and not branches["bifurcation"].empty
+        else 0,
+        "failures": len(result.failures),
+        "usage": json.loads(usage.to_json()) if not usage.empty else {},
+    }
+    (out / "run.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(
+        f"{manifest['settled']} of {len(final)} terms settled; {manifest['incomplete']} "
+        f"incomplete; {manifest['scored_candidates']} candidates scored."
+    )
+    if not cov.empty:
+        print(f"Coverage: {manifest['covered']} of {len(cov)} ruled terms.")
+    print(
+        f"Asked {manifest['requests_asked']} new request(s); "
+        f"{manifest['requests_served_from_disk']} served from disk."
+    )
+    if not result.failures.empty:
+        print(f"{len(result.failures)} job(s) failed; see {out / 'failures.parquet'}")
         return 1
     return 0
 
@@ -722,6 +921,40 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dry-run", action="store_true", help="count requests only")
     p.add_argument("--offline", action="store_true", help="build tables from stored responses only")
     p.set_defaults(func=cmd_candidates_pilot)
+
+    p = sub.add_parser(
+        "rounds-pilot",
+        help="score expanded candidate sets round by round until they settle (Phase 4)",
+    )
+    p.add_argument("--data", type=Path, default=Path("data/pilot"))
+    p.add_argument("--raw", type=Path, default=Path("data/raw"), help="download cache")
+    p.add_argument(
+        "--scoring",
+        type=Path,
+        default=Path("data/pilot/scoring"),
+        help="Phase 2 output, for its channel votes",
+    )
+    p.add_argument("--out", type=Path, default=Path("data/pilot/rounds"))
+    p.add_argument(
+        "--reuse",
+        action="append",
+        type=Path,
+        help="repeatable: a responses folder whose stored answers to reuse",
+    )
+    p.add_argument("--case", action="append", help="repeatable; default: every pilot case")
+    p.add_argument("--limit", type=int, help="at most this many terms per case")
+    p.add_argument(
+        "--ruled-only", action="store_true", help="only terms whose ruling the coverage check reads"
+    )
+    p.add_argument("--generators", type=int, default=5, help="rounds, one generating agent each")
+    p.add_argument("--regime", default="phillips", help="regime for the stopping rule")
+    p.add_argument("--judges", type=int, default=3, help="dedupe and coverage judges")
+    p.add_argument("--majority", type=float, default=0.5)
+    p.add_argument("--judge-effort", default="medium", help="effort for dedupe and coverage")
+    p.add_argument("--workers", type=int, default=8, help="concurrent requests")
+    p.add_argument("--dry-run", action="store_true", help="plan only")
+    p.add_argument("--offline", action="store_true", help="build tables from stored responses only")
+    p.set_defaults(func=cmd_rounds_pilot)
 
     p = sub.add_parser("aggregate", help="posteriors and λ sweep from stored tables")
     p.add_argument("--data", type=Path, required=True)
