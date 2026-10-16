@@ -113,50 +113,83 @@ def is_software(cpc: list[str], subclasses: list[str]) -> bool:
     return bool(cpc) and cpc[0].replace(" ", "")[:4] in subclasses
 
 
-def harvest(cl: CourtListener, config: Config) -> pd.DataFrame:
+def _searches(section: dict[str, Any]) -> list[tuple[str | None, str, int, dict[str, Any]]]:
+    """(court, query, pages, extra params) for every RECAP search a section asks for.
+
+    A section's `recent` block adds searches across every court (or the courts
+    it lists) for filings since a date: orders since the test split's start,
+    and statements from a year before it, since a statement precedes its
+    order by months.
+    """
+    out = [
+        (court, query, section["pages_per_query"], {})
+        for court in section["courts"]
+        for query in section["queries"].values()
+    ]
+    recent = section.get("recent")
+    if recent:
+        after = date.fromisoformat(str(section["test_after"]))
+        since = {
+            "order": after.isoformat(),
+            "statement": after.replace(year=after.year - 1).isoformat(),
+        }
+        for court in recent.get("courts") or [None]:
+            for role, query in section["queries"].items():
+                params = {
+                    "entry_date_filed_after": since[role],
+                    "order_by": "entry_date_filed desc",
+                }
+                out.append((court, query, recent["pages_per_query"], params))
+    return out
+
+
+def harvest(cl: CourtListener, config: Config, section: str = "pilot") -> pd.DataFrame:
     """Every statement and order the RECAP searches return, one row per filing."""
-    pilot = config["pilot"]
+    pilot = config[section]
     rows = []
-    for court in pilot["courts"]:
-        for query in pilot["queries"].values():
-            dockets = cl.search_recap(
-                query,
-                court=court,
-                max_pages=pilot["pages_per_query"],
-                available_only="on",
-                page_size=pilot["page_size"],
-            )
-            for d in dockets:
-                for doc in d.get("recap_documents", []):
-                    role = classify(doc)
-                    if role is None or not doc.get("filepath_local"):
-                        continue
-                    rows.append(
-                        {
-                            "docket_id": str(d["docket_id"]),
-                            "court": d["court_id"],
-                            "case_name": re.sub(r"<[^>]+>", "", d["caseName"]).strip(),
-                            "docket_number": d["docketNumber"],
-                            "judge": d.get("assignedTo") or "",
-                            "filing_date": d.get("dateFiled") or "",
-                            "cause": d.get("cause") or "",
-                            "role": role,
-                            "doc_id": str(doc["id"]),
-                            "entry_number": doc.get("entry_number"),
-                            "attachment_number": doc.get("attachment_number"),
-                            "entry_date": doc.get("entry_date_filed") or "",
-                            "label": _label(doc)[:300],
-                            "filepath_local": doc["filepath_local"],
-                        }
-                    )
+    for court, query, pages, params in _searches(pilot):
+        dockets = cl.search_recap(
+            query,
+            court=court,
+            max_pages=pages,
+            available_only="on",
+            page_size=pilot["page_size"],
+            **params,
+        )
+        for d in dockets:
+            for doc in d.get("recap_documents", []):
+                role = classify(doc)
+                if role is None or not doc.get("filepath_local"):
+                    continue
+                rows.append(
+                    {
+                        "docket_id": str(d["docket_id"]),
+                        "court": d["court_id"],
+                        "case_name": re.sub(r"<[^>]+>", "", d["caseName"]).strip(),
+                        "docket_number": d["docketNumber"],
+                        "judge": d.get("assignedTo") or "",
+                        "filing_date": d.get("dateFiled") or "",
+                        "cause": d.get("cause") or "",
+                        "role": role,
+                        "doc_id": str(doc["id"]),
+                        "entry_number": doc.get("entry_number"),
+                        "attachment_number": doc.get("attachment_number"),
+                        "entry_date": doc.get("entry_date_filed") or "",
+                        "label": _label(doc)[:300],
+                        "filepath_local": doc["filepath_local"],
+                    }
+                )
     docs = pd.DataFrame(rows)
     return docs.drop_duplicates("doc_id") if not docs.empty else docs
 
 
-def paired_dockets(docs: pd.DataFrame) -> list[str]:
+def paired_dockets(docs: pd.DataFrame, first_after: str | None = None) -> list[str]:
     """Dockets with both a statement and an order, alternating across courts.
 
-    Within a court, dockets with the most recent order come first.
+    Within a court, dockets with the most recent order come first. With
+    `first_after`, every docket whose order came on or after that date leads
+    the list, most recent first, so the test split is screened before the
+    target is reached.
     """
     if docs.empty:
         return []
@@ -164,9 +197,14 @@ def paired_dockets(docs: pd.DataFrame) -> list[str]:
     both = roles[roles.map(lambda r: {"statement", "order"} <= r)].index
     orders = docs[docs["docket_id"].isin(both) & (docs["role"] == "order")]
     latest = orders.groupby(["court", "docket_id"])["entry_date"].max().reset_index()
+    lead = []
+    if first_after:
+        recent = latest[latest["entry_date"] >= str(first_after)]
+        lead = list(recent.sort_values("entry_date", ascending=False)["docket_id"])
+        latest = latest[latest["entry_date"] < str(first_after)]
     latest = latest.sort_values(["court", "entry_date"], ascending=[True, False])
     queues = [list(g["docket_id"]) for _, g in latest.groupby("court", sort=True)]
-    out = []
+    out = lead
     while any(queues):
         for q in queues:
             if q:
@@ -182,12 +220,24 @@ class PilotResult:
     screen: pd.DataFrame
 
 
-def find_pilot(cl: CourtListener, uspto: USPTO, config: Config) -> PilotResult:
-    pilot = config["pilot"]
-    docs = harvest(cl, config)
+def find_pilot(
+    cl: CourtListener, uspto: USPTO, config: Config, section: str = "pilot"
+) -> PilotResult:
+    """Screen paired dockets until `target_cases` pass, under one config section.
+
+    `pilot` is Phase 1's corpus; `validation` is Phase 5's, which screens the
+    post-cutoff test split first and marks each case's split.
+    """
+    pilot = config[section]
+    docs = harvest(cl, config, section)
+    test_after = str(pilot["test_after"]) if pilot.get("test_after") else None
     cases, kept_docs, patents, screen = [], [], {}, []
-    excluded = {str(k): v for k, v in (pilot.get("exclude_dockets") or {}).items()}
-    for docket_id in paired_dockets(docs):
+    excluded = {
+        str(k): v
+        for sec in {"pilot", section}
+        for k, v in (config[sec].get("exclude_dockets") or {}).items()
+    }
+    for docket_id in paired_dockets(docs, test_after):
         if len(cases) >= pilot["target_cases"]:
             break
         mine = docs[docs["docket_id"] == docket_id].copy()
@@ -247,6 +297,7 @@ def find_pilot(cl: CourtListener, uspto: USPTO, config: Config) -> PilotResult:
                 "order_date": order_date,
                 "other_patents": ";".join(n for n in found if n not in software),
             }
+            | ({"test_split": bool(order_date) and order_date >= test_after} if test_after else {})
         )
         kept_docs.append(readable.assign(case_id=case_id).drop(columns=["case_name"]))
         screen.append(row | {"kept": True, "reason": ""})

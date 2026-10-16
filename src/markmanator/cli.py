@@ -76,13 +76,20 @@ def cmd_check_access(args: argparse.Namespace) -> int:
 
 def cmd_find_pilot(args: argparse.Namespace) -> int:
     from markmanator.ingest.courtlistener import CourtListener
+    from markmanator.ingest.http import BudgetExhausted
     from markmanator.ingest.pilot import find_pilot
     from markmanator.ingest.uspto import USPTO
 
     config = load_config(args.config)
     cl = CourtListener(config, args.raw, max_wait=args.max_wait)
     uspto = USPTO(config, args.raw, max_wait=args.max_wait)
-    result = find_pilot(cl, uspto, config)
+    try:
+        result = find_pilot(cl, uspto, config, args.section)
+    except BudgetExhausted as exc:
+        # Every response so far is cached under --raw, so a rerun resumes free.
+        print(f"Stopped: {exc}. Rerun once the window reopens; cached requests are free.")
+        print(f"CourtListener requests made: {cl.api.requests_made}")
+        return 75
     if not result.cases.empty:
         tbl.write(result.cases, "cases", args.out)
     frames = {"pilot_documents": result.documents, "pilot_patents": result.patents}
@@ -96,18 +103,20 @@ def cmd_find_pilot(args: argparse.Namespace) -> int:
         "courtlistener_requests": cl.api.requests_made,
         "courtlistener_remaining": cl.limiter.remaining(),
         "uspto_requests": uspto.client.requests_made,
+        "section": args.section,
         "cases": len(result.cases),
-        "target_cases": config["pilot"]["target_cases"],
+        "target_cases": config[args.section]["target_cases"],
     }
     _write_outputs(args.out, frames, manifest)
     pd.set_option("display.width", 160)
     print(result.screen.to_string(index=False))
     cols = ["case_id", "case_name", "patent_no", "order_date"]
     if not result.cases.empty:
-        print(f"\n{len(result.cases)} pilot case(s):")
+        cols += ["test_split"] if "test_split" in result.cases else []
+        print(f"\n{len(result.cases)} {args.section} case(s):")
         print(result.cases[cols].to_string(index=False))
     print(f"\nCourtListener requests left: {manifest['courtlistener_remaining']}")
-    return 0 if len(result.cases) >= config["pilot"]["target_cases"] else 1
+    return 0 if len(result.cases) >= config[args.section]["target_cases"] else 1
 
 
 def cmd_parse_pilot(args: argparse.Namespace) -> int:
@@ -495,6 +504,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--raw", type=Path, default=Path("data/raw"), help="download cache")
     p.add_argument("--out", type=Path, default=Path("data/pilot"))
+    p.add_argument(
+        "--section",
+        default="pilot",
+        choices=["pilot", "validation"],
+        help="config section: the Phase 1 pilot or the Phase 5 validation corpus",
+    )
     p.add_argument(
         "--max-wait", type=float, default=900.0, help="longest pause for rate limits, seconds"
     )

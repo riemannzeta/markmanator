@@ -175,6 +175,17 @@ def test_paired_dockets_need_both_roles_and_alternate_courts():
         columns=["docket_id", "court", "role", "entry_date"],
     )
     assert paired_dockets(docs) == ["2", "3", "1"]
+    # The test split's dockets lead, whatever their court.
+    assert paired_dockets(docs, first_after="2024-01-01") == ["2", "1", "3"]
+
+
+def test_validation_searches_recent_filings_in_every_court():
+    section = load_config()["validation"]
+    searches = pilot._searches(section)
+    assert len(searches) == len(section["courts"]) * 2 + 2
+    recent = {query: params for court, query, _, params in searches if court is None}
+    since = sorted(p["entry_date_filed_after"] for p in recent.values())
+    assert since == ["2025-07-01", "2026-07-01"]
 
 
 def test_config_lists_both_courtlistener_env_names():
@@ -201,7 +212,7 @@ def test_find_pilot_skips_excluded_dockets_before_fetching(monkeypatch):
         ],
         columns=["docket_id", "court", "case_name", "role", "entry_date"],
     )
-    monkeypatch.setattr(pilot, "harvest", lambda cl, config: docs)
+    monkeypatch.setattr(pilot, "harvest", lambda cl, config, section="pilot": docs)
     config = load_config()
     config["pilot"]["exclude_dockets"] = {7: "no free term chart"}
     # Neither client is touched: an excluded docket costs no requests.
