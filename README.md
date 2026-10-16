@@ -35,7 +35,7 @@ The demo's term shows the point of the sweep. Ordinary meaning favors the broad 
 | `parse-pilot [--data DIR] [--elicit]` | pilot cases; statement and order filings | `DIR/extractions/` (prompts and JSON per case), terms, candidates, outcomes, `parse_run.json` |
 | `demo [--out DIR]` | nothing | synthetic tables, then both reports |
 
-Every command accepts `--config overlay.yaml`, which overrides the packaged defaults; the resolved configuration's hash goes into each `run.json`.
+Every command accepts `--config overlay.yaml`, which overrides the packaged defaults; the resolved configuration's hash goes into each `run.json`. The packaged CourtListener limits are a free account's; `configs/courtlistener_tier2.yaml` raises them to the project's Tier 2 membership, so pass it to `find-pilot`, `parse-pilot`, and other commands that call CourtListener.
 
 ## Pipeline status
 
