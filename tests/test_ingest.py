@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import httpx
 import pandas as pd
@@ -180,6 +181,16 @@ def test_config_lists_both_courtlistener_env_names():
     names = load_config()["sources"]["courtlistener"]["token_env"]
     assert "COURTLISTENER_API_KEY" in names
     json.dumps(names)
+
+
+def test_tier2_overlay_changes_only_courtlistener_limits():
+    overlay = Path(__file__).parents[1] / "configs" / "courtlistener_tier2.yaml"
+    default, tier2 = load_config(), load_config(overlay)
+    assert tier2["sources"]["courtlistener"]["rate_limits"] == [[14, 60], [150, 3600], [600, 86400]]
+    tier2.data["sources"]["courtlistener"]["rate_limits"] = default["sources"]["courtlistener"][
+        "rate_limits"
+    ]
+    assert tier2.data == default.data
 
 
 def test_find_pilot_skips_excluded_dockets_before_fetching(monkeypatch):

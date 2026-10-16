@@ -1,0 +1,9 @@
+# CourtListener Tier 2 membership (Michael's account, from 2026-10-16):
+# 15 requests a minute, 150 an hour, 600 a day on rolling windows
+# (free.law/membership). The minute window stays one under the published
+# limit because the server's window runs ahead of ours. Pass this overlay to
+# the commands that call CourtListener; scoring and aggregation never do, so
+# their configuration hash stays the default one.
+sources:
+  courtlistener:
+    rate_limits: [[14, 60], [150, 3600], [600, 86400]]
