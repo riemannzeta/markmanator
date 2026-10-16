@@ -8,7 +8,7 @@ log O_post = log O_ord + Σ_k λ_k log B_k
 
 Drafters move B; courts set λ. The pipeline stores every Bayes factor before applying any λ, so each doctrinal regime reweights the same evidence without re-querying models. Probabilities mean "predicted odds under stated doctrinal weights," conditional on the listed candidates. The tool is a research instrument, not a litigation oracle.
 
-The full design is in [docs/plan.md](docs/plan.md). Gate reports are in [docs/phase0_gate.md](docs/phase0_gate.md) and [docs/phase1_gate.md](docs/phase1_gate.md), and the registered falsification criteria are in [docs/preregistration.md](docs/preregistration.md).
+The full design is in [docs/plan.md](docs/plan.md). Gate reports are in [docs/phase0_gate.md](docs/phase0_gate.md), [docs/phase1_gate.md](docs/phase1_gate.md), [docs/phase2_gate.md](docs/phase2_gate.md), and [docs/phase3_gate.md](docs/phase3_gate.md), and the registered falsification criteria are in [docs/preregistration.md](docs/preregistration.md).
 
 ## Quick start
 
