@@ -24,6 +24,8 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 # The cloud environment reserves ANTHROPIC_API_KEY for Claude Code's own sign-in
 # and does not pass it to sessions, so the project's key goes under its own name.
 KEY_ENV = ["MARKMANATOR_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"]
+# A key not scoped to a workspace must name one on every request.
+WORKSPACE_ENV = ["MARKMANATOR_ANTHROPIC_WORKSPACE_ID", "ANTHROPIC_WORKSPACE_ID"]
 CACHE_MARK = "\n<<<cache>>>\n"
 
 
@@ -51,6 +53,7 @@ class ClaudeElicitor:
         fallbacks: str | None = "default",
         client: Any = None,
         max_retries: int = 8,
+        stream_retries: int = 3,
     ) -> None:
         if client is None:
             import anthropic
@@ -60,12 +63,17 @@ class ClaudeElicitor:
             key = first_env(KEY_ENV)
             if not key:
                 raise RuntimeError(f"no Anthropic API key: set one of {KEY_ENV}")
-            client = anthropic.Anthropic(api_key=key, max_retries=max_retries)
+            workspace = first_env(WORKSPACE_ENV)
+            headers = {"anthropic-workspace-id": workspace} if workspace else None
+            client = anthropic.Anthropic(
+                api_key=key, max_retries=max_retries, default_headers=headers
+            )
         self.client = client
         self.model = model
         self.effort = effort
         self.max_tokens = max_tokens
         self.fallbacks = fallbacks
+        self.stream_retries = stream_retries
 
     @classmethod
     def from_config(cls, cfg: dict[str, Any], client: Any = None) -> ClaudeElicitor:
@@ -83,17 +91,27 @@ class ClaudeElicitor:
         if self.fallbacks:
             kwargs = {"betas": [FALLBACK_BETA], "fallbacks": self.fallbacks}
         # Streamed, so a long answer (or long thinking) cannot hit an HTTP timeout.
-        with self.client.beta.messages.stream(
-            model=self.model,
-            max_tokens=self.max_tokens,
-            output_config={
-                "effort": self.effort,
-                "format": {"type": "json_schema", "schema": schema},
-            },
-            messages=[{"role": "user", "content": content_blocks(prompt)}],
-            **kwargs,
-        ) as stream:
-            response = stream.get_final_message()
+        # The SDK retries a failed request but not a stream cut off midway, which
+        # happened to about 1% of the pilot's requests, so those are retried here.
+        import httpx2
+
+        for attempt in range(self.stream_retries + 1):
+            try:
+                with self.client.beta.messages.stream(
+                    model=self.model,
+                    max_tokens=self.max_tokens,
+                    output_config={
+                        "effort": self.effort,
+                        "format": {"type": "json_schema", "schema": schema},
+                    },
+                    messages=[{"role": "user", "content": content_blocks(prompt)}],
+                    **kwargs,
+                ) as stream:
+                    response = stream.get_final_message()
+                break
+            except httpx2.RemoteProtocolError:
+                if attempt == self.stream_retries:
+                    raise
         if response.stop_reason == "refusal":
             details = getattr(response, "stop_details", None)
             raise Refused(f"declined: {getattr(details, 'category', None)}")
