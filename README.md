@@ -37,6 +37,8 @@ The demo's term shows the point of the sweep. Ordinary meaning favors the broad 
 | `score-pilot [--case C ...] [--limit N] [--dry-run] [--offline]` | pilot terms and candidates; grant XML | `data/pilot/scoring/`: every model response under `responses/`, plan, skipped terms, candidates, passages, priors, measurements, channel_votes, `run.json` |
 | `demo [--out DIR]` | nothing | synthetic tables, then both reports |
 
+`score-pilot` and `parse-pilot --elicit` read the Anthropic API key from `MARKMANATOR_ANTHROPIC_API_KEY`, falling back to `ANTHROPIC_API_KEY`; Claude Code cloud environments keep the latter for their own sign-in. A key that is not scoped to a workspace also needs the workspace ID in `MARKMANATOR_ANTHROPIC_WORKSPACE_ID`.
+
 Every command accepts `--config overlay.yaml`, which overrides the packaged defaults; the resolved configuration's hash goes into each `run.json`. The packaged CourtListener limits are a free account's; `configs/courtlistener_tier2.yaml` raises them to the project's Tier 2 membership, so pass it to `find-pilot`, `parse-pilot`, and other commands that call CourtListener.
 
 ## Pipeline status
