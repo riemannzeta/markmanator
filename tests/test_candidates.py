@@ -293,3 +293,13 @@ def test_branches_score_a_mismatched_term_both_ways(grant_file, tmp_path, config
     # Every agent says "same", so the term has one camp, whatever the gap.
     assert flag["share_above"] == 1.0 and not flag["bifurcated"]
     assert abs(flag["log_bf_same"]) > abs(flag["log_bf_diff"])
+
+
+def test_mismatch_skips_clauses_and_the_claims_own_words():
+    spec = "The SC routes calls. " * 6 + "A saturation threshold applies. " * 6
+    sc = [{"spec_terms": ["SC"]}]
+    assert not detect("t", "session controller", spec, sc, ratio=5.0)["mismatch_flag"]
+    sat = [{"spec_terms": ["saturation threshold"]}]
+    assert not detect("t", "saturation threshold value", spec, sat, ratio=5.0)["mismatch_flag"]
+    clause = detect("t", "means for routing a call to an endpoint", spec, sc, ratio=5.0)
+    assert not clause["eligible"] and not clause["mismatch_flag"]
