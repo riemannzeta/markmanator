@@ -8,7 +8,7 @@ log O_post = log O_ord + Σ_k λ_k log B_k
 
 Drafters move B; courts set λ. The pipeline stores every Bayes factor before applying any λ, so each doctrinal regime reweights the same evidence without re-querying models. Probabilities mean "predicted odds under stated doctrinal weights," conditional on the listed candidates. The tool is a research instrument, not a litigation oracle.
 
-The full design is in [docs/plan.md](docs/plan.md). Gate reports are in [docs/phase0_gate.md](docs/phase0_gate.md), [docs/phase1_gate.md](docs/phase1_gate.md), [docs/phase2_gate.md](docs/phase2_gate.md), and [docs/phase3_gate.md](docs/phase3_gate.md), and the registered falsification criteria are in [docs/preregistration.md](docs/preregistration.md).
+The full design is in [docs/plan.md](docs/plan.md). Gate reports are in [docs/phase0_gate.md](docs/phase0_gate.md), [docs/phase1_gate.md](docs/phase1_gate.md), [docs/phase2_gate.md](docs/phase2_gate.md), [docs/phase3_gate.md](docs/phase3_gate.md), and [docs/phase4_gate.md](docs/phase4_gate.md), and the registered falsification criteria are in [docs/preregistration.md](docs/preregistration.md).
 
 ## Quick start
 
@@ -21,6 +21,8 @@ uv run markmanator find-pilot     # find 20 pilot cases with free filings and pa
 uv run markmanator parse-pilot    # terms, proposals, and rulings for the pilot cases
 uv run markmanator score-pilot    # priors and Bayes factors for the pilot's party proposals
 uv run markmanator paraphrase-pilot  # restate the proposals and score them again (Phase 3)
+uv run markmanator candidates-pilot  # generate, merge, and check candidate constructions (Phase 4)
+uv run markmanator rounds-pilot --ruled-only --limit 1 --reuse data/pilot/candidates/responses --reuse data/pilot/scoring/responses  # score them in rounds (Phase 4)
 uv run pytest
 ```
 
@@ -31,6 +33,8 @@ The demo's term shows the point of the sweep. Ordinary meaning favors the broad 
 | Command | Reads | Writes |
 | --- | --- | --- |
 | `paraphrase-pilot [--paraphrases N] [--replicates N] [--dry-run] [--offline]` | `data/pilot/scoring/` plan and tables; grant XML | `data/pilot/stability/`: restatements and judges' votes, restated pairs, measurements (canonical, restated, and replicate runs), copies of the other tables, `run.json` |
+| `candidates-pilot [--generators N] [--judges N] [--dry-run] [--offline]` | `data/pilot/` tables and extractions; grant XML | `data/pilot/candidates/`: candidates with clusters, judges' pair votes, coverage of each ruling, mismatch flags, the agents' spec-term reports, `run.json` |
+| `rounds-pilot [--ruled-only] [--limit N] [--generators N] [--reuse DIR] [--offline]` | as above, plus Phase 2's channel votes | `data/pilot/rounds/`: scored candidates, measurements, priors, passages (aggregate-ready), per-round sets and posteriors, coverage, synonymy and branch posteriors for mismatched terms, `run.json` |
 | `aggregate --data DIR [--regime R ...] [--check]` | candidates, priors, measurements, passages | `DIR/aggregate/`: posteriors, worst-case rivals and flip hyperplanes, win shares, `run.json`; `--check` recomputes and compares with the stored posteriors instead |
 | `diagnose --data DIR [--regime R]` | the same, plus channel_votes | `DIR/diagnostics/`: dispersion, paraphrase stability, loops, channel agreement, SNR, `run.json` |
 | `check-access` | configured sources and env credentials | nothing |
@@ -49,8 +53,8 @@ Every command accepts `--config overlay.yaml`, which overrides the packaged defa
 | --- | --- | --- |
 | 1. Ingest | `ingest/` | Cached, rate-limited CourtListener and USPTO connectors; pilot case finder; agent extraction of terms, proposals, and rulings (Phase 1) |
 | 2. Segment | `segment/`, `ingest/grant.py` | Grant XML into paragraphs (with headings) and claims; channel tagging by agent vote |
-| 3. Generate candidates | — | Phase 4 |
-| 4. Detect mismatch | — | Phase 4 |
+| 3. Generate candidates | `candidates/`, `validate/coverage.py` | Seeds, axis and neutral-judge generation, judge-vote merging, coverage of the court's construction; round-by-round scoring with the stopping rule (Phase 4) |
+| 4. Detect mismatch | `mismatch/` | Parallel spec terms from the generating agents, the 5:1 flag on short noun terms, synonymy judgments and branch scoring (Phase 4) |
 | 5. Score | `scoring/` | Elicitation backend (Claude, structured outputs, prompt caching) for priors and Bayes factors; pilot runner with a resumable response store (Phase 2); likelihood backend not built |
 | 6. Aggregate | `aggregate/` | Per-channel scores, regimes, normalization, λ sweep, exact determinacy |
 | 7. Diagnose | `diagnostics/` | Dispersion, paraphrase stability against a same-prompt replicate, loop coherence, channel disagreement, SNR (Phase 3); bifurcation in Phase 4 |

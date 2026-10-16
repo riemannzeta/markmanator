@@ -35,6 +35,22 @@ VARIANTS = {
     ),
 }
 
+# Instructions for the synonym branches of a mismatched term (plan,
+# "Terminology mismatch"): $claim_term is the claim's word, $spec_term the
+# specification's.
+BRANCHES = {
+    "same": (
+        '\nAssume the specification\'s term "{spec}" names the same element as the '
+        'claim term "{claim}": what the specification says about "{spec}" it says '
+        'about "{claim}".\n'
+    ),
+    "diff": (
+        '\nAssume the specification\'s term "{spec}" names a different element from '
+        'the claim term "{claim}": what the specification says about "{spec}" says '
+        'nothing about "{claim}". Score only passages that bear on "{claim}" directly.\n'
+    ),
+}
+
 
 def passage_listing(passages: pd.DataFrame, order_seed: int) -> tuple[str, list[str]]:
     """The passages as prompt text, in an order fixed by the agent and the patent."""
@@ -92,7 +108,11 @@ def _resolve_id(pid: str, ids: list[str]) -> str:
 
     In about 2% of the pilot's responses the agent dropped the "<patent>:"
     prefix from every id it cited, which would silently record them all as 0.
+    Agents also sometimes keep the listing's brackets ("[1234567:p0002]").
     """
+    if pid in ids:
+        return pid
+    pid = pid.strip().strip("[]").strip()
     if pid in ids:
         return pid
     matches = [i for i in ids if i.endswith(f":{pid}")]
@@ -109,11 +129,14 @@ def elicit_bayes_factors(
     cand_b: tuple[str, str],
     passages: pd.DataFrame,
     paraphrase_id: str = BASE_PARAPHRASE,
+    branch: tuple[str, str, str, float] | None = None,
 ) -> pd.DataFrame:
     """One agent's log B for every passage, as rows of the measurements table.
 
     `cand_a` and `cand_b` are (cand_id, text); pass paraphrased texts with a
-    matching `paraphrase_id` to measure paraphrase stability.
+    matching `paraphrase_id` to measure paraphrase stability. `branch` is
+    (branch, claim term, spec term, p_same) to score one synonym branch of a
+    mismatched term; the agent's own p_same is recorded with each row.
     """
     template, prompt_id = prompts.load("bayes_factor")
     variant = agent.get("prompt_variant", "plain")
@@ -127,7 +150,8 @@ def elicit_bayes_factors(
         claim_text=claim_text,
         text_a=first[1],
         text_b=second[1],
-        variant_instruction=VARIANTS[variant],
+        variant_instruction=VARIANTS[variant]
+        + (BRANCHES[branch[0]].format(claim=branch[1], spec=branch[2]) if branch else ""),
         passages=listing,
     )
     result = elicitor.ask(prompt, bayes_factor_schema())
@@ -143,7 +167,7 @@ def elicit_bayes_factors(
             term_id,
             sorted(unknown)[:5],
         )
-    full_prompt_id = f"{prompt_id}/{variant}"
+    full_prompt_id = f"{prompt_id}/{variant}" + (f"/{branch[0]}" if branch else "")
     sign = -1.0 if flip else 1.0
     return pd.DataFrame(
         [
@@ -166,8 +190,8 @@ def elicit_bayes_factors(
                 "model": result.model,
                 "prompt_id": full_prompt_id,
                 "paraphrase_id": paraphrase_id,
-                "synonym_branch": NO_BRANCH,
-                "p_same": float("nan"),
+                "synonym_branch": branch[0] if branch else NO_BRANCH,
+                "p_same": branch[3] if branch else float("nan"),
                 "log_bf": sign * scored.get(pid, 0.0),
             }
             for pid in ids
