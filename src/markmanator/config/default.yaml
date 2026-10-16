@@ -130,7 +130,7 @@ scoring:
   elicitation:
     model: claude-opus-5-5
     effort: high
-    max_tokens: 16000
+    max_tokens: 64000
     # Elicited prior probabilities below this are raised to it: a zero prior
     # would let no evidence revive a construction.
     prior_floor: 1.0e-4

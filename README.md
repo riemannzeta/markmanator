@@ -19,6 +19,7 @@ uv run markmanator config         # configuration hash and λ tables
 uv run markmanator check-access   # probe CourtListener, USPTO, and credentials
 uv run markmanator find-pilot     # find 20 pilot cases with free filings and patent text
 uv run markmanator parse-pilot    # terms, proposals, and rulings for the pilot cases
+uv run markmanator score-pilot    # priors and Bayes factors for the pilot's party proposals
 uv run pytest
 ```
 
@@ -28,12 +29,15 @@ The demo's term shows the point of the sweep. Ordinary meaning favors the broad 
 
 | Command | Reads | Writes |
 | --- | --- | --- |
-| `aggregate --data DIR [--regime R ...]` | candidates, priors, measurements, passages | `DIR/aggregate/`: posteriors, worst-case rivals and flip hyperplanes, win shares, `run.json` |
+| `aggregate --data DIR [--regime R ...] [--check]` | candidates, priors, measurements, passages | `DIR/aggregate/`: posteriors, worst-case rivals and flip hyperplanes, win shares, `run.json`; `--check` recomputes and compares with the stored posteriors instead |
 | `diagnose --data DIR [--regime R]` | the same, plus channel_votes | `DIR/diagnostics/`: dispersion, paraphrase stability, loops, channel agreement, SNR, `run.json` |
 | `check-access` | configured sources and env credentials | nothing |
 | `find-pilot [--raw DIR] [--out DIR]` | CourtListener RECAP, USPTO ODP | `data/raw/` download cache; `data/pilot/`: cases, documents, patents, screen, `run.json` |
 | `parse-pilot [--data DIR] [--elicit]` | pilot cases; statement and order filings | `DIR/extractions/` (prompts and JSON per case), terms, candidates, outcomes, `parse_run.json` |
+| `score-pilot [--case C ...] [--limit N] [--dry-run] [--offline]` | pilot terms and candidates; grant XML | `data/pilot/scoring/`: every model response under `responses/`, plan, skipped terms, candidates, passages, priors, measurements, channel_votes, `run.json` |
 | `demo [--out DIR]` | nothing | synthetic tables, then both reports |
+
+`score-pilot` and `parse-pilot --elicit` read the Anthropic API key from `MARKMANATOR_ANTHROPIC_API_KEY`, falling back to `ANTHROPIC_API_KEY`; Claude Code cloud environments keep the latter for their own sign-in.
 
 Every command accepts `--config overlay.yaml`, which overrides the packaged defaults; the resolved configuration's hash goes into each `run.json`.
 
@@ -42,10 +46,10 @@ Every command accepts `--config overlay.yaml`, which overrides the packaged defa
 | Stage (plan) | Module | Status |
 | --- | --- | --- |
 | 1. Ingest | `ingest/` | Cached, rate-limited CourtListener and USPTO connectors; pilot case finder; agent extraction of terms, proposals, and rulings (Phase 1) |
-| 2. Segment | `segment/` | Paragraph splitting; channel tagging by agent vote |
+| 2. Segment | `segment/`, `ingest/grant.py` | Grant XML into paragraphs (with headings) and claims; channel tagging by agent vote |
 | 3. Generate candidates | — | Phase 4 |
 | 4. Detect mismatch | — | Phase 4 |
-| 5. Score | `scoring/` | Elicitation backend (Claude, structured outputs) for priors and Bayes factors; likelihood backend not built |
+| 5. Score | `scoring/` | Elicitation backend (Claude, structured outputs, prompt caching) for priors and Bayes factors; pilot runner with a resumable response store (Phase 2); likelihood backend not built |
 | 6. Aggregate | `aggregate/` | Per-channel scores, regimes, normalization, λ sweep, exact determinacy |
 | 7. Diagnose | `diagnostics/` | Dispersion, paraphrase stability, loop coherence, channel disagreement, SNR; bifurcation in Phase 4 |
 | 8. Validate | — | Phase 5 |
