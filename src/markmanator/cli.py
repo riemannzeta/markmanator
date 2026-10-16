@@ -401,6 +401,148 @@ def cmd_paraphrase_pilot(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_candidates_pilot(args: argparse.Namespace) -> int:
+    import logging
+
+    from markmanator.candidates import pilot as cp
+    from markmanator.ingest import constructions as cx
+    from markmanator.scoring import pilot as sp
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    for noisy in ("httpx", "httpx2", "anthropic"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+    config = load_config(args.config)
+    data, out = args.data, args.out
+    cases = pd.read_parquet(data / "cases.parquet")
+    terms = pd.read_parquet(data / "terms.parquet")
+    outcomes = pd.read_parquet(data / "outcomes.parquet")
+    # Only the statement's proposals: an order's recital of them comes after the ruling.
+    proposals = pd.read_parquet(data / "candidates.parquet")
+    proposals = proposals[proposals["proposal_source"] == "statement"]
+    if args.case:
+        cases = cases[cases["case_id"].isin(args.case)]
+        terms = terms[terms["case_id"].isin(args.case)]
+    grants = args.raw / "uspto" / "grants"
+
+    def grant_path(patent_no: str) -> Path | None:
+        path = grants / f"{patent_no}.xml"
+        return path if path.exists() else None
+
+    case_patents = {}
+    for case_id in cases["case_id"]:
+        found = []
+        # Patent numbers only; the order's rulings stay out of generation.
+        for kind in ("statement", "order"):
+            ex = cx.load_extraction(data / "extractions", case_id, kind) or {}
+            for item in ex.get("terms", []) + ex.get("rulings", []):
+                found += item.get("patents", [])
+        case_patents[case_id] = found
+    plan = cp.plan_terms(terms, proposals, cases, grant_path, case_patents)
+    if args.limit:
+        plan = plan.groupby("case_id").head(args.limit)
+    elicit_cfg = config["scoring"]["elicitation"]
+    agents = elicit_cfg["agents"][: args.generators]
+    ruled = outcomes[
+        outcomes["term_id"].isin(plan["term_id"]) & outcomes["ruling"].isin(cp.COVERAGE_RULINGS)
+    ]["term_id"].nunique()
+    with_spec = int(plan["patent_no"].notna().sum())
+    print(
+        f"{len(plan)} terms in {plan['case_id'].nunique()} case(s); {with_spec} with grant "
+        f"text; {ruled} with a ruling to check"
+    )
+    print(
+        "Requests:",
+        {
+            "generate": 2 * len(agents) * with_spec,
+            "dedupe": args.judges * len(plan),
+            "coverage": args.judges * ruled,
+        },
+    )
+    if args.dry_run:
+        return 0
+
+    generator = judge = None
+    if not args.offline:
+        from markmanator.scoring.backends import ClaudeElicitor
+
+        generator = ClaudeElicitor.from_config(elicit_cfg)
+        judge = ClaudeElicitor.from_config(elicit_cfg | {"effort": args.judge_effort})
+    store = sp.ResponseStore(
+        generator,
+        out / "responses",
+        model=elicit_cfg["model"],
+        effort=elicit_cfg["effort"],
+        offline=args.offline,
+    )
+    judge_store = sp.ResponseStore(
+        judge,
+        out / "responses",
+        model=elicit_cfg["model"],
+        effort=args.judge_effort,
+        offline=args.offline,
+    )
+    result = cp.run(
+        plan,
+        proposals,
+        outcomes,
+        store,
+        judge_store,
+        agents,
+        grant_path,
+        config.data,
+        n_judges=args.judges,
+        majority=args.majority,
+        workers=args.workers,
+    )
+    out.mkdir(parents=True, exist_ok=True)
+    plan.to_parquet(out / "plan.parquet", index=False)
+    for name in ["candidates", "pair_votes", "mismatch", "coverage", "failures"]:
+        df = getattr(result, name)
+        if not df.empty:
+            df.to_parquet(out / f"{name}.parquet", index=False)
+    if not result.spec_reports.empty:
+        result.spec_reports.to_json(out / "spec_reports.jsonl", orient="records", lines=True)
+    usage = sp.usage_summary(out / "responses")
+    cov = result.coverage
+    manifest = _manifest(config, {"candidates": result.candidates}, "candidates-pilot") | {
+        "terms": len(plan),
+        "generators": [a["agent_id"] for a in agents],
+        "judges": args.judges,
+        "majority": args.majority,
+        "judge_effort": args.judge_effort,
+        "candidates": len(result.candidates),
+        "clusters": int(result.candidates["representative"].sum())
+        if not result.candidates.empty
+        else 0,
+        "coverage_terms": len(cov),
+        "covered": int(cov["covered"].sum()) if not cov.empty else 0,
+        "mismatch_flags": int(result.mismatch["mismatch_flag"].sum())
+        if not result.mismatch.empty
+        else 0,
+        "requests_asked": store.asked + judge_store.asked,
+        "requests_served_from_disk": store.served + judge_store.served,
+        "failures": len(result.failures),
+        "usage": json.loads(usage.to_json()) if not usage.empty else {},
+    }
+    (out / "run.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    if not cov.empty:
+        print(
+            f"Coverage: {manifest['covered']} of {len(cov)} ruled terms "
+            f"({manifest['covered'] / len(cov):.0%}); {manifest['clusters']} clusters from "
+            f"{manifest['candidates']} candidates; {manifest['mismatch_flags']} mismatch flag(s)."
+        )
+    print(
+        f"Asked {manifest['requests_asked']} new request(s); "
+        f"{manifest['requests_served_from_disk']} served from disk."
+    )
+    if not usage.empty:
+        print(usage.to_string())
+    if not result.failures.empty:
+        print(f"{len(result.failures)} request(s) failed; see {out / 'failures.parquet'}")
+        return 1
+    return 0
+
+
 def cmd_aggregate(args: argparse.Namespace) -> int:
     from markmanator.aggregate import aggregate
 
@@ -560,6 +702,26 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dry-run", action="store_true", help="count requests only")
     p.add_argument("--offline", action="store_true", help="build tables from stored responses only")
     p.set_defaults(func=cmd_paraphrase_pilot)
+
+    p = sub.add_parser(
+        "candidates-pilot",
+        help="generate, merge, and check candidate constructions for the pilot (Phase 4)",
+    )
+    p.add_argument("--data", type=Path, default=Path("data/pilot"))
+    p.add_argument("--raw", type=Path, default=Path("data/raw"), help="download cache")
+    p.add_argument("--out", type=Path, default=Path("data/pilot/candidates"))
+    p.add_argument("--case", action="append", help="repeatable; default: every pilot case")
+    p.add_argument("--limit", type=int, help="at most this many terms per case")
+    p.add_argument("--generators", type=int, default=2, help="generating agents, from the config")
+    p.add_argument("--judges", type=int, default=3, help="dedupe and coverage judges")
+    p.add_argument(
+        "--majority", type=float, default=0.5, help="judge share a merge or match must exceed"
+    )
+    p.add_argument("--judge-effort", default="medium", help="effort for dedupe and coverage")
+    p.add_argument("--workers", type=int, default=8, help="concurrent requests")
+    p.add_argument("--dry-run", action="store_true", help="count requests only")
+    p.add_argument("--offline", action="store_true", help="build tables from stored responses only")
+    p.set_defaults(func=cmd_candidates_pilot)
 
     p = sub.add_parser("aggregate", help="posteriors and λ sweep from stored tables")
     p.add_argument("--data", type=Path, required=True)
