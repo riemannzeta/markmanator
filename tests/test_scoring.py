@@ -77,6 +77,24 @@ def test_cache_mark_splits_prompt_into_a_cached_prefix():
     assert result.usage["input_tokens"] == 10
 
 
+def test_stream_cut_off_midway_is_retried():
+    import httpx2
+
+    el, messages = elicitor({"passages": []})
+    stream = messages.stream
+    attempts = []
+
+    def flaky(**kwargs):
+        attempts.append(kwargs)
+        if len(attempts) == 1:
+            raise httpx2.RemoteProtocolError("peer closed connection")
+        return stream(**kwargs)
+
+    messages.stream = flaky
+    assert el.ask("hi", {"type": "object"}).data == {"passages": []}
+    assert len(attempts) == 2
+
+
 def test_refusal_raises():
     el, _ = elicitor({}, stop_reason="refusal")
     with pytest.raises(Refused):
@@ -110,6 +128,15 @@ def test_bayes_factor_records_unlisted_passages_as_zero():
     rows = elicit_bayes_factors(el, agent, "t", "c", "x", ("A", "a"), ("B", "b"), PASSAGES)
     got = dict(zip(rows["passage_id"], rows["log_bf"].abs(), strict=True))
     assert got == {"p1": 1.5, "p2": 0.0}
+
+
+def test_bayes_factor_restores_a_dropped_patent_prefix():
+    passages = PASSAGES.assign(passage_id=["1234567:p1", "1234567:p2"])
+    el, _ = elicitor({"passages": [{"passage_id": "p2", "log_bf": 1.5, "reason": "r"}]})
+    agent = {"agent_id": "a", "order_seed": 1}
+    rows = elicit_bayes_factors(el, agent, "t", "c", "x", ("A", "a"), ("B", "b"), passages)
+    got = dict(zip(rows["passage_id"], rows["log_bf"].abs(), strict=True))
+    assert got == {"1234567:p1": 0.0, "1234567:p2": 1.5}
 
 
 def test_bayes_factor_passages_form_a_shared_prefix():

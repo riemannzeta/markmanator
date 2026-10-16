@@ -157,10 +157,9 @@ def test_score_stores_responses_and_rebuilds_offline(grant_file, tmp_path, confi
     )
     again = sp.score(plan, offline, agents, config.data, lambda n: grant_file, workers=4)
     assert offline.served == 20 and offline.asked == 0
-    pd.testing.assert_frame_equal(
-        again.measurements.sort_values("meas_id").reset_index(drop=True),
-        m.sort_values("meas_id").reset_index(drop=True),
-    )
+    # Row for row, whatever order the jobs finished in.
+    for name in ["measurements", "priors", "channel_votes", "passages"]:
+        pd.testing.assert_frame_equal(getattr(again, name), getattr(result, name))
 
 
 def test_posteriors_reproduce_from_stored_measurements(grant_file, tmp_path, config):

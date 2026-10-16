@@ -30,8 +30,8 @@ def _manifest(config: Config, tables: dict[str, pd.DataFrame], command: str) -> 
         "markmanator_version": version("markmanator"),
         "config_hash": config.hash,
         "config_source": config.source,
-        "models": sorted(m["model"].dropna().unique().tolist()),
-        "prompt_ids": sorted(m["prompt_id"].dropna().unique().tolist()),
+        "models": sorted(m["model"].dropna().unique().tolist()) if "model" in m else [],
+        "prompt_ids": sorted(m["prompt_id"].dropna().unique().tolist()) if "prompt_id" in m else [],
     }
 
 
@@ -76,13 +76,20 @@ def cmd_check_access(args: argparse.Namespace) -> int:
 
 def cmd_find_pilot(args: argparse.Namespace) -> int:
     from markmanator.ingest.courtlistener import CourtListener
+    from markmanator.ingest.http import BudgetExhausted
     from markmanator.ingest.pilot import find_pilot
     from markmanator.ingest.uspto import USPTO
 
     config = load_config(args.config)
     cl = CourtListener(config, args.raw, max_wait=args.max_wait)
     uspto = USPTO(config, args.raw, max_wait=args.max_wait)
-    result = find_pilot(cl, uspto, config)
+    try:
+        result = find_pilot(cl, uspto, config, args.section)
+    except BudgetExhausted as exc:
+        # Every response so far is cached under --raw, so a rerun resumes free.
+        print(f"Stopped: {exc}. Rerun once the window reopens; cached requests are free.")
+        print(f"CourtListener requests made: {cl.api.requests_made}")
+        return 75
     if not result.cases.empty:
         tbl.write(result.cases, "cases", args.out)
     frames = {"pilot_documents": result.documents, "pilot_patents": result.patents}
@@ -96,18 +103,20 @@ def cmd_find_pilot(args: argparse.Namespace) -> int:
         "courtlistener_requests": cl.api.requests_made,
         "courtlistener_remaining": cl.limiter.remaining(),
         "uspto_requests": uspto.client.requests_made,
+        "section": args.section,
         "cases": len(result.cases),
-        "target_cases": config["pilot"]["target_cases"],
+        "target_cases": config[args.section]["target_cases"],
     }
     _write_outputs(args.out, frames, manifest)
     pd.set_option("display.width", 160)
     print(result.screen.to_string(index=False))
     cols = ["case_id", "case_name", "patent_no", "order_date"]
     if not result.cases.empty:
-        print(f"\n{len(result.cases)} pilot case(s):")
+        cols += ["test_split"] if "test_split" in result.cases else []
+        print(f"\n{len(result.cases)} {args.section} case(s):")
         print(result.cases[cols].to_string(index=False))
     print(f"\nCourtListener requests left: {manifest['courtlistener_remaining']}")
-    return 0 if len(result.cases) >= config["pilot"]["target_cases"] else 1
+    return 0 if len(result.cases) >= config[args.section]["target_cases"] else 1
 
 
 def cmd_parse_pilot(args: argparse.Namespace) -> int:
@@ -279,6 +288,119 @@ def cmd_score_pilot(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_paraphrase_pilot(args: argparse.Namespace) -> int:
+    import logging
+    import shutil
+
+    from markmanator.scoring import pilot as sp
+    from markmanator.scoring import stability as st
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    for noisy in ("httpx", "httpx2", "anthropic"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+    config = load_config(args.config)
+    scoring, out = args.scoring, args.out
+    plan = pd.read_parquet(scoring / "plan.parquet")
+    if args.case:
+        plan = plan[plan["case_id"].isin(args.case)]
+    if args.limit:
+        plan = plan.groupby("case_id").head(args.limit)
+    grants = args.raw / "uspto" / "grants"
+
+    def grant_path(patent_no: str) -> Path | None:
+        path = grants / f"{patent_no}.xml"
+        return path if path.exists() else None
+
+    elicit_cfg = config["scoring"]["elicitation"]
+    agents = elicit_cfg["agents"]
+    print(
+        f"{len(plan)} terms in {plan['case_id'].nunique()} case(s) across "
+        f"{plan['patent_no'].nunique()} patent(s)"
+    )
+    counts = st.request_count(plan, len(agents), args.paraphrases, args.judges, args.replicates)
+    print("Requests:", counts)
+    if args.dry_run:
+        return 0
+
+    elicitor = restater = None
+    if not args.offline:
+        from markmanator.scoring.backends import ClaudeElicitor
+
+        elicitor = ClaudeElicitor.from_config(elicit_cfg)
+        restater = ClaudeElicitor.from_config(elicit_cfg | {"effort": args.restate_effort})
+    store = sp.ResponseStore(
+        elicitor,
+        out / "responses",
+        model=elicit_cfg["model"],
+        effort=elicit_cfg["effort"],
+        offline=args.offline,
+    )
+    restate_store = sp.ResponseStore(
+        restater,
+        out / "responses",
+        model=elicit_cfg["model"],
+        effort=args.restate_effort,
+        offline=args.offline,
+    )
+    result = st.run(
+        plan,
+        store,
+        agents,
+        grant_path,
+        n_keep=args.paraphrases,
+        n_generate=args.generate,
+        n_judges=args.judges,
+        replicates=args.replicates,
+        workers=args.workers,
+        restate_store=restate_store,
+    )
+    out.mkdir(parents=True, exist_ok=True)
+    result.restatements.to_parquet(out / "restatements.parquet", index=False)
+    result.pairs.to_parquet(out / "paraphrase_pairs.parquet", index=False)
+    # The diagnostics read the canonical tables alongside the restated runs.
+    base = tbl.read("measurements", scoring)
+    base = base[base["term_id"].isin(plan["term_id"])]
+    new = result.measurements
+    measurements = pd.concat([base, new], ignore_index=True) if not new.empty else base
+    tbl.write(measurements, "measurements", out)
+    for name in ["candidates", "passages", "priors", "channel_votes"]:
+        src = scoring / f"{name}.parquet"
+        if src.exists():
+            shutil.copyfile(src, out / f"{name}.parquet")
+    if not result.failures.empty:
+        result.failures.to_parquet(out / "failures.parquet", index=False)
+    usage = sp.usage_summary(out / "responses")
+    accepted = result.restatements["paraphrase_id"].notna()
+    manifest = _manifest(config, {"measurements": measurements}, "paraphrase-pilot") | {
+        "terms": len(plan),
+        "restatements": len(result.restatements),
+        "restatements_accepted": int(result.restatements["accepted"].sum()),
+        "restatements_used": int(accepted.sum()),
+        "paraphrase_pairs": len(result.pairs),
+        "replicates": args.replicates,
+        "restate_effort": args.restate_effort,
+        "requests_asked": store.asked + restate_store.asked,
+        "requests_served_from_disk": store.served + restate_store.served,
+        "failures": len(result.failures),
+        "usage": json.loads(usage.to_json()) if not usage.empty else {},
+    }
+    (out / "run.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(
+        f"{int(result.restatements['accepted'].sum())} of {len(result.restatements)} "
+        f"restatements accepted by every judge; {len(result.pairs)} restated pairs scored."
+    )
+    print(
+        f"Asked {manifest['requests_asked']} new request(s); "
+        f"{manifest['requests_served_from_disk']} served from disk."
+    )
+    if not usage.empty:
+        print(usage.to_string())
+    if not result.failures.empty:
+        print(f"{len(result.failures)} request(s) failed; see {out / 'failures.parquet'}")
+        return 1
+    return 0
+
+
 def cmd_aggregate(args: argparse.Namespace) -> int:
     from markmanator.aggregate import aggregate
 
@@ -333,6 +455,12 @@ def _print_diagnostics(report: dict) -> None:
     print("\nParaphrase stability:")
     print(report["paraphrase"].round(3).to_string(index=False))
     print(f"\nPhase 3 paraphrase gate: {report['paraphrase_gate']}")
+    noise = report.get("replicate_noise")
+    if noise is not None and not noise.empty:
+        print(
+            f"Replicate SD (identical prompts): median {noise['replicate_sd'].median():.3f} "
+            f"over {len(noise)} pair(s)"
+        )
     if not report["loops"].empty:
         print("\nLoop coherence:")
         print(report["loops"].round(3).to_string(index=False))
@@ -377,6 +505,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--raw", type=Path, default=Path("data/raw"), help="download cache")
     p.add_argument("--out", type=Path, default=Path("data/pilot"))
     p.add_argument(
+        "--section",
+        default="pilot",
+        choices=["pilot", "validation"],
+        help="config section: the Phase 1 pilot, or the Phase 5 validation corpus "
+        "(with --config configs/validation.yaml)",
+    )
+    p.add_argument(
         "--max-wait", type=float, default=900.0, help="longest pause for rate limits, seconds"
     )
     p.set_defaults(func=cmd_find_pilot)
@@ -406,6 +541,25 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dry-run", action="store_true", help="plan and count requests only")
     p.add_argument("--offline", action="store_true", help="build tables from stored responses only")
     p.set_defaults(func=cmd_score_pilot)
+
+    p = sub.add_parser(
+        "paraphrase-pilot",
+        help="restate the pilot's proposals and score them again (Phase 3)",
+    )
+    p.add_argument("--scoring", type=Path, default=Path("data/pilot/scoring"))
+    p.add_argument("--raw", type=Path, default=Path("data/raw"), help="download cache")
+    p.add_argument("--out", type=Path, default=Path("data/pilot/stability"))
+    p.add_argument("--case", action="append", help="repeatable; default: every scored case")
+    p.add_argument("--limit", type=int, help="at most this many terms per case")
+    p.add_argument("--paraphrases", type=int, default=2, help="restated pairs per term")
+    p.add_argument("--generate", type=int, default=4, help="restatements drafted per proposal")
+    p.add_argument("--judges", type=int, default=3, help="equivalence judges per proposal")
+    p.add_argument("--replicates", type=int, default=1, help="repeats of the canonical prompt")
+    p.add_argument("--restate-effort", default="medium", help="effort for restating and judging")
+    p.add_argument("--workers", type=int, default=8, help="concurrent requests")
+    p.add_argument("--dry-run", action="store_true", help="count requests only")
+    p.add_argument("--offline", action="store_true", help="build tables from stored responses only")
+    p.set_defaults(func=cmd_paraphrase_pilot)
 
     p = sub.add_parser("aggregate", help="posteriors and λ sweep from stored tables")
     p.add_argument("--data", type=Path, required=True)

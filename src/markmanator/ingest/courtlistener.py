@@ -55,14 +55,17 @@ class CourtListener:
         return self.api.get_json(url, params)
 
     def search_recap(
-        self, q: str, court: str, max_pages: int = 1, **params: Any
+        self, q: str, court: str | None, max_pages: int = 1, **params: Any
     ) -> list[dict[str, Any]]:
         """Dockets matching a RECAP search, each with its matching filings.
 
         Uses the search engine (`type=r`), which nests matching documents under
-        each docket, so one request covers a page of dockets.
+        each docket, so one request covers a page of dockets. `court=None`
+        searches every court.
         """
-        query = {"type": "r", "q": q, "court": court, "order_by": "score desc"} | params
+        query = {"type": "r", "q": q, "order_by": "score desc"} | params
+        if court:
+            query["court"] = court
         results: list[dict[str, Any]] = []
         page = self.get("search/", query)
         for i in range(max_pages):

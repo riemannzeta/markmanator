@@ -367,6 +367,9 @@ def score(
         for agent in agents
     ]
     results, failures = _run([*bf_jobs, *prior_jobs], workers)
+    # Jobs finish in any order; sort by label so a rerun, or an offline rebuild,
+    # writes identical tables and the posteriors reproduce to the last bit.
+    results = dict(sorted(results.items()))
 
     raw = [df for k, v in results.items() if k.startswith("bf|") for df in v[0]]
     failures += [f for k, v in results.items() if k.startswith("bf|") for f in v[1]]
@@ -389,6 +392,7 @@ def score(
 
             vote_jobs.append((f"channel|{agent['agent_id']}|{patent}", job))
     vote_results, vote_failures = _run(vote_jobs, workers)
+    vote_results = dict(sorted(vote_results.items()))
     votes = (
         pd.concat(vote_results.values(), ignore_index=True)
         if vote_results

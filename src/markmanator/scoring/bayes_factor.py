@@ -87,6 +87,18 @@ def measurement_id(*parts: str) -> str:
     return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
 
 
+def _resolve_id(pid: str, ids: list[str]) -> str:
+    """A listed id, or the one listed id ending in ":<pid>".
+
+    In about 2% of the pilot's responses the agent dropped the "<patent>:"
+    prefix from every id it cited, which would silently record them all as 0.
+    """
+    if pid in ids:
+        return pid
+    matches = [i for i in ids if i.endswith(f":{pid}")]
+    return matches[0] if len(matches) == 1 else pid
+
+
 def elicit_bayes_factors(
     elicitor: Elicitor,
     agent: dict[str, Any],
@@ -120,7 +132,9 @@ def elicit_bayes_factors(
     )
     result = elicitor.ask(prompt, bayes_factor_schema())
 
-    scored = {p["passage_id"]: float(p["log_bf"]) for p in result.data["passages"]}
+    scored = {
+        _resolve_id(p["passage_id"], ids): float(p["log_bf"]) for p in result.data["passages"]
+    }
     unknown = set(scored) - set(ids)
     if unknown:
         log.warning(
