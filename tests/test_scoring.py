@@ -77,6 +77,24 @@ def test_cache_mark_splits_prompt_into_a_cached_prefix():
     assert result.usage["input_tokens"] == 10
 
 
+def test_stream_cut_off_midway_is_retried():
+    import httpx2
+
+    el, messages = elicitor({"passages": []})
+    stream = messages.stream
+    attempts = []
+
+    def flaky(**kwargs):
+        attempts.append(kwargs)
+        if len(attempts) == 1:
+            raise httpx2.RemoteProtocolError("peer closed connection")
+        return stream(**kwargs)
+
+    messages.stream = flaky
+    assert el.ask("hi", {"type": "object"}).data == {"passages": []}
+    assert len(attempts) == 2
+
+
 def test_refusal_raises():
     el, _ = elicitor({}, stop_reason="refusal")
     with pytest.raises(Refused):
