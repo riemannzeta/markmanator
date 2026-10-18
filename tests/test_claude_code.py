@@ -83,7 +83,11 @@ def test_cache_mark_keeps_its_breakpoint_in_stream_json():
     el.ask(f"passages{CACHE_MARK}question", {"type": "object"})
     message = json.loads(run.calls[0]["input"])
     first, second = message["message"]["content"]
-    assert first == {"type": "text", "text": "passages", "cache_control": {"type": "ephemeral"}}
+    assert first == {
+        "type": "text",
+        "text": "passages",
+        "cache_control": {"type": "ephemeral", "ttl": "1h"},
+    }
     assert second == {"type": "text", "text": "question"}
 
 
@@ -105,6 +109,33 @@ def test_usage_limit_halts_every_later_request():
     with pytest.raises(UsageLimit):
         el.ask("again", {})
     assert len(run.calls) == 1
+
+
+def rate_limit(five_hour=0.1, seven_day=0.1, overage=False):
+    windows = {"five_hour": {"utilization": five_hour}, "seven_day": {"utilization": seven_day}}
+    info = {"status": "allowed", "isUsingOverage": overage, "unifiedWindows": windows}
+    return {"type": "rate_limit_event", "rate_limit_info": info}
+
+
+def test_the_plan_ceiling_keeps_the_answer_and_halts_later_requests():
+    el, run = elicitor(INIT, rate_limit(seven_day=0.5), result())
+    assert el.ask("hi", {}).data == {"passages": []}
+    with pytest.raises(UsageLimit, match="seven_day window 50%"):
+        el.ask("again", {})
+    assert len(run.calls) == 1
+
+
+def test_below_the_ceiling_requests_go_on():
+    el, run = elicitor(INIT, rate_limit(five_hour=0.3, seven_day=0.2), result(), plan_ceiling=0.4)
+    el.ask("hi", {})
+    el.ask("again", {})
+    assert len(run.calls) == 2
+
+
+def test_extra_usage_halts():
+    el, _ = elicitor(INIT, rate_limit(overage=True), result())
+    el.ask("hi", {})
+    assert "extra usage" in el.halted
 
 
 def test_failed_sign_in_halts():
