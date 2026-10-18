@@ -510,6 +510,154 @@ def cmd_backend_check(args: argparse.Namespace) -> int:
     return 0 if manifest.get("verdict", {}).get("passed") else 1
 
 
+def cmd_instrument_tests(args: argparse.Namespace) -> int:
+    import logging
+
+    from markmanator.ingest import constructions as cx
+    from markmanator.scoring import instrument as it
+    from markmanator.scoring import pilot as sp
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    config = load_config(args.config)
+    elicit_cfg = config["scoring"]["elicitation"]
+    agents = elicit_cfg["agents"]
+    backend = elicit_cfg.get("backend", "api")
+    conditions = args.condition or it.CONDITIONS
+    plan = pd.read_parquet(args.scoring / "plan.parquet")
+    plan = plan[plan["patent_no"].isin(args.patent or it.DEFAULT_PATENTS)]
+    if plan.empty:
+        print("Phase 2 scored no terms of the chosen patent(s)")
+        return 2
+    grants = args.raw / "uspto" / "grants"
+
+    def grant_path(patent_no: str) -> Path | None:
+        path = grants / f"{patent_no}.xml"
+        return path if path.exists() else None
+
+    anchors = pd.DataFrame()
+    if not args.skip_anchors:
+        cases = pd.read_parquet(args.data / "cases.parquet")
+        terms = pd.read_parquet(args.data / "terms.parquet")
+        case_patents = {}
+        for case_id in cases["case_id"]:
+            found = []
+            for kind in ("statement", "order"):
+                ex = cx.load_extraction(args.data / "extractions", case_id, kind) or {}
+                for item in ex.get("terms", []) + ex.get("rulings", []):
+                    found += item.get("patents", [])
+            case_patents[case_id] = found
+        anchors = it.anchor_terms(terms, cases, grant_path, case_patents)
+    n_bf = it.request_count(plan, len(agents), conditions)
+    n_anchor = len(anchors) * len(agents)
+    print(
+        f"{len(plan)} terms of {plan['patent_no'].nunique()} patent(s) under "
+        f"{len(conditions)} condition(s): {n_bf} requests; "
+        f"{len(anchors)} agreed terms: {n_anchor} prior requests"
+    )
+
+    canonical = tbl.read("measurements", args.scoring)
+    tagged = tbl.read("passages", args.scoring)
+    stability = tbl.read("measurements", args.stability)
+    replicate = stability[stability["paraphrase_id"] == "replicate-1"]
+    phase2_votes = tbl.read("channel_votes", args.scoring)
+    if args.dry_run:
+        out = args.out
+        out.mkdir(parents=True, exist_ok=True)
+        for patent in sorted(plan["patent_no"].unique()):
+            mine = plan[plan["patent_no"] == patent]
+            eds = it.edits(grant_passages_for(grant_path, patent), mine, canonical, tagged)
+            probes = pd.DataFrame([p for c in conditions for p in eds[c].probes])
+            shown = pd.concat([eds[c].passages.assign(condition=c) for c in conditions])
+            probes.merge(shown, on=["condition", "passage_id"]).to_parquet(
+                out / f"preview_{patent}.parquet", index=False
+            )
+        print(f"Dry run: wrote each condition's edited passages to {out}/preview_*.parquet")
+        return 0
+
+    elicitor = None
+    if not args.offline:
+        if backend == "api" and not args.allow_api:
+            print(
+                "The configured backend is the API, which spends credit. Pass "
+                "--config configs/max_plan.yaml to run on the plan's limits, or "
+                "--allow-api once the API credit is cleared to pay for it."
+            )
+            return 2
+        from markmanator.scoring.backends import make_elicitor
+
+        elicitor = make_elicitor(elicit_cfg)
+        if args.max_requests is not None:
+            elicitor = it.Capped(elicitor, args.max_requests)
+    store = sp.ResponseStore(
+        elicitor,
+        args.out / "responses",
+        model=elicit_cfg["model"],
+        effort=elicit_cfg["effort"],
+        offline=args.offline,
+    )
+    run = it.score(
+        plan,
+        store,
+        agents,
+        grant_path,
+        canonical,
+        tagged,
+        config["channels"],
+        conditions,
+        args.workers,
+    )
+    anchor_priors, anchor_failures = pd.DataFrame(), pd.DataFrame()
+    if not anchors.empty:
+        anchor_priors, anchor_failures = it.score_anchors(
+            anchors, store, agents, args.workers, elicit_cfg["prior_floor"]
+        )
+    failures = pd.concat([run.failures, anchor_failures], ignore_index=True)
+    summary, tables = it.summarize(
+        run, canonical, replicate, plan, anchors, anchor_priors, phase2_votes
+    )
+
+    out = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    frames = {
+        "measurements": run.measurements,
+        "passages_shown": run.passages,
+        "probes": run.probes,
+        "channel_votes": run.channel_votes,
+        "anchor_priors": anchor_priors,
+        "anchors": anchors,
+        "failures": failures,
+    } | {f"result_{name}": t for name, t in tables.items()}
+    for name, df in frames.items():
+        if not df.empty:
+            df.to_parquet(out / f"{name}.parquet", index=False)
+    usage = sp.usage_summary(out / "responses")
+    manifest = _manifest(config, {"measurements": run.measurements}, "instrument-tests") | {
+        "backend": backend,
+        "patents": sorted(plan["patent_no"].unique().tolist()),
+        "terms": len(plan),
+        "conditions": conditions,
+        "agreed_terms": len(anchors),
+        "requests_asked": store.asked,
+        "requests_served_from_disk": store.served,
+        "failures": len(failures),
+        "usage": json.loads(usage.to_json()) if not usage.empty else {},
+        "results": summary,
+    }
+    (out / "run.json").write_text(json.dumps(manifest, indent=2, default=str) + "\n")
+    print(json.dumps(summary, indent=2, default=str))
+    print(f"Asked {store.asked} new request(s); {store.served} served from disk.")
+    if not failures.empty:
+        print(f"{len(failures)} request(s) failed; see {out / 'failures.parquet'}")
+        return 1
+    return 0
+
+
+def grant_passages_for(grant_path, patent: str) -> pd.DataFrame:
+    from markmanator.ingest.grant import grant_passages, parse_grant
+
+    return grant_passages(parse_grant(grant_path(patent), patent))
+
+
 def cmd_candidates_pilot(args: argparse.Namespace) -> int:
     import logging
 
@@ -1348,6 +1496,33 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--offline", action="store_true", help="compare stored responses only")
     p.add_argument("--raw-bodies", type=Path, help="Claude Code backend: log raw requests here")
     p.set_defaults(func=cmd_backend_check)
+
+    p = sub.add_parser(
+        "instrument-tests",
+        help="test the instrument on answers known without rulings: planted definitions, "
+        "repeated examples, framing swaps, order invariance, prior anchors (rebuild step 2)",
+    )
+    p.add_argument("--scoring", type=Path, default=Path("data/pilot/scoring"))
+    p.add_argument(
+        "--stability",
+        type=Path,
+        default=Path("data/pilot/stability"),
+        help="Phase 3 output, for the identical-prompt replicate",
+    )
+    p.add_argument("--data", type=Path, default=Path("data/pilot"), help="pilot terms and cases")
+    p.add_argument("--raw", type=Path, default=Path("data/raw"), help="download cache")
+    p.add_argument("--out", type=Path, default=Path("data/pilot/instrument"))
+    p.add_argument("--patent", action="append", help="repeatable; default: 7975241")
+    p.add_argument("--condition", action="append", help="repeatable; default: every condition")
+    p.add_argument("--skip-anchors", action="store_true", help="leave out the prior anchors")
+    p.add_argument("--workers", type=int, default=5, help="concurrent requests")
+    p.add_argument("--max-requests", type=int, help="ask at most this many new requests")
+    p.add_argument("--allow-api", action="store_true", help="let the API backend spend credit")
+    p.add_argument(
+        "--dry-run", action="store_true", help="count requests and write the edited passages"
+    )
+    p.add_argument("--offline", action="store_true", help="read stored responses only")
+    p.set_defaults(func=cmd_instrument_tests)
 
     p = sub.add_parser(
         "candidates-pilot",
