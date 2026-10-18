@@ -8,6 +8,12 @@ the measurements that no set of scores can explain, i.e. loop incoherence.
 
 Scores are computed per channel and stored before any λ is applied, so every
 regime reweights the same scores without re-querying models.
+
+When the passages carry example keys (`scoring.features.example_keys`),
+example passages with the same key count once, at their average: a restated
+embodiment adds no evidence. Candidates that no pair measures, such as the
+standing "some other construction", sit at the mean of the measured ones, so
+the passages neither favor nor disfavor them against the average proposal.
 """
 
 from __future__ import annotations
@@ -18,6 +24,9 @@ import numpy as np
 import pandas as pd
 
 from markmanator.tables import NO_BRANCH
+
+# Channels whose passages are grouped by example key before summing.
+GROUPED_CHANNELS = ("embodiment",)
 
 
 @dataclass(frozen=True)
@@ -38,12 +47,18 @@ def orient(measurements: pd.DataFrame) -> pd.DataFrame:
     return m
 
 
-def pair_channel_log_bf(measurements: pd.DataFrame, passages: pd.DataFrame) -> pd.DataFrame:
+def pair_channel_log_bf(
+    measurements: pd.DataFrame,
+    passages: pd.DataFrame,
+    examples: pd.DataFrame | None = None,
+) -> pd.DataFrame:
     """Sum over passages of the replicate-mean log B, per pair and channel.
 
     Replicates (agents, prompts, paraphrases) are averaged per passage, then
     passages are summed within each channel: independent passages multiply
-    their Bayes factors.
+    their Bayes factors. With `examples` (term_id, passage_id, example_key),
+    passages of a grouped channel that share a key are averaged first, so
+    each distinct example adds once.
     """
     branches = set(measurements["synonym_branch"].dropna()) - {NO_BRANCH}
     if branches:
@@ -58,7 +73,17 @@ def pair_channel_log_bf(measurements: pd.DataFrame, passages: pd.DataFrame) -> p
     per_passage = m.groupby(["cand_a", "cand_b", "channel", "passage_id"], as_index=False)[
         "log_bf"
     ].mean()
-    return per_passage.groupby(["cand_a", "cand_b", "channel"], as_index=False)["log_bf"].sum()
+    per_passage["unit"] = per_passage["passage_id"]
+    if examples is not None and not examples.empty:
+        terms = measurements["term_id"].unique()
+        keys = examples[examples["term_id"].isin(terms)].drop_duplicates("passage_id")
+        key = per_passage["passage_id"].map(keys.set_index("passage_id")["example_key"])
+        grouped = per_passage["channel"].isin(GROUPED_CHANNELS) & key.notna()
+        per_passage.loc[grouped, "unit"] = "example:" + key[grouped]
+    per_unit = per_passage.groupby(["cand_a", "cand_b", "channel", "unit"], as_index=False)[
+        "log_bf"
+    ].mean()
+    return per_unit.groupby(["cand_a", "cand_b", "channel"], as_index=False)["log_bf"].sum()
 
 
 def _components(nodes: list[str], edges: list[tuple[str, str]]) -> list[set[str]]:
@@ -112,13 +137,18 @@ def channel_scores(
     passages: pd.DataFrame,
     candidates: list[str],
     channels: list[str],
+    examples: pd.DataFrame | None = None,
+    neutral: list[str] | None = None,
 ) -> ChannelScores:
     """Fit per-candidate scores for every channel of one term.
 
     Channels with no measurements contribute zero scores: no evidence moves
-    no odds.
+    no odds. `neutral` candidates enter no pair; they score 0, the mean of
+    the measured candidates' zero-mean scores.
     """
-    pcl = pair_channel_log_bf(measurements, passages)
+    neutral = [c for c in (neutral or []) if c in candidates]
+    measured = [c for c in candidates if c not in neutral]
+    pcl = pair_channel_log_bf(measurements, passages, examples)
     unknown = set(pcl["channel"]) - set(channels)
     if unknown:
         raise ValueError(f"passages tagged with unknown channels: {sorted(unknown)}")
@@ -126,8 +156,8 @@ def channel_scores(
     residual = pd.Series(0.0, index=channels)
     n_pairs = pd.Series(0, index=channels)
     for channel, group in pcl.groupby("channel"):
-        s, r = fit_potentials(candidates, group)
-        scores[channel] = s
+        s, r = fit_potentials(measured, group)
+        scores.loc[measured, channel] = s
         residual[channel] = r
         n_pairs[channel] = len(group)
     return ChannelScores(scores=scores, residual_rms=residual, n_pairs=n_pairs)

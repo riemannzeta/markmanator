@@ -1,0 +1,27 @@
+# The rebuilt scoring core (rebuild plan, step 3), on the Max plan's limits.
+# Pass to `markmanator rebuild-pilot`; also carries configs/max_plan.yaml's
+# backend, since the CLI takes one overlay.
+scoring:
+  elicitation:
+    backend: claude_code
+    # Stop asking once the plan's five-hour or weekly window is this full, so
+    # at least half of each window stays with the plan's owner. A rerun
+    # resumes from stored responses after the window resets.
+    plan_ceiling: 0.5
+    # Ten agents; a patent gets all ten when it runs past `long_patent_tokens`
+    # (30 of the pilot's 141 terms), the first five otherwise. The first five
+    # are Phase 2's.
+    agents:
+      - {agent_id: claude-a, prompt_variant: plain, order_seed: 1}
+      - {agent_id: claude-b, prompt_variant: plain, order_seed: 2}
+      - {agent_id: claude-c, prompt_variant: adversarial, order_seed: 3}
+      - {agent_id: claude-d, prompt_variant: adversarial, order_seed: 4}
+      - {agent_id: claude-e, prompt_variant: plain, order_seed: 5}
+      - {agent_id: claude-f, prompt_variant: plain, order_seed: 6}
+      - {agent_id: claude-g, prompt_variant: adversarial, order_seed: 7}
+      - {agent_id: claude-h, prompt_variant: plain, order_seed: 8}
+      - {agent_id: claude-i, prompt_variant: adversarial, order_seed: 9}
+      - {agent_id: claude-j, prompt_variant: plain, order_seed: 10}
+rebuild:
+  long_patent_tokens: 40000
+  agents_short: 5

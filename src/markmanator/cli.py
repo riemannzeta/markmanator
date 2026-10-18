@@ -19,7 +19,10 @@ INPUT_TABLES = ["candidates", "passages", "measurements", "priors", "channel_vot
 
 
 def _read_tables(data_dir: Path) -> dict[str, pd.DataFrame]:
-    return {name: tbl.read(name, data_dir) for name in INPUT_TABLES}
+    tables = {name: tbl.read(name, data_dir) for name in INPUT_TABLES}
+    if (data_dir / "examples.parquet").exists():  # rebuilt scoring (step 3) groups examples
+        tables["examples"] = pd.read_parquet(data_dir / "examples.parquet")
+    return tables
 
 
 def _manifest(config: Config, tables: dict[str, pd.DataFrame], command: str) -> dict:
@@ -508,6 +511,102 @@ def cmd_backend_check(args: argparse.Namespace) -> int:
         print(f"{len(result.failures)} request(s) failed; see {out / 'failures.parquet'}")
         return 1
     return 0 if manifest.get("verdict", {}).get("passed") else 1
+
+
+def cmd_rebuild_pilot(args: argparse.Namespace) -> int:
+    import logging
+
+    from markmanator.ingest.grant import grant_passages, parse_grant
+    from markmanator.scoring import instrument as it
+    from markmanator.scoring import pilot as sp
+    from markmanator.scoring import rebuild as rb
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    config = load_config(args.config)
+    if "rebuild" not in config.data:
+        print("Pass --config configs/rebuild.yaml: it sets the rebuild's agents and backend.")
+        return 2
+    elicit_cfg = config["scoring"]["elicitation"]
+    agents = elicit_cfg["agents"]
+    backend = elicit_cfg.get("backend", "api")
+    plan = pd.read_parquet(args.scoring / "plan.parquet")
+    if args.patent:
+        plan = plan[plan["patent_no"].isin(args.patent)]
+    if args.term:
+        plan = plan[plan["term_id"].isin(args.term)]
+    grants = args.raw / "uspto" / "grants"
+
+    def grant_path(patent_no: str) -> Path | None:
+        path = grants / f"{patent_no}.xml"
+        return path if path.exists() else None
+
+    counts = {
+        p: len(
+            rb.agents_for(grant_passages(parse_grant(grant_path(p), p)), agents, config["rebuild"])
+        )
+        for p in sorted(plan["patent_no"].unique())
+    }
+    print(
+        f"{len(plan)} terms of {len(counts)} patent(s); "
+        f"{sum(n > config['rebuild']['agents_short'] for n in counts.values())} long patent(s)"
+    )
+    print("Requests:", rb.request_count(plan, counts))
+    if args.dry_run:
+        return 0
+
+    elicitor = None
+    if not args.offline:
+        if backend == "api" and not args.allow_api:
+            print("The configured backend is the API, which spends credit; pass --allow-api.")
+            return 2
+        from markmanator.scoring.backends import make_elicitor
+
+        elicitor = make_elicitor(elicit_cfg)
+        if args.max_requests is not None:
+            elicitor = it.Capped(elicitor, args.max_requests)
+    out = args.out
+    store = sp.ResponseStore(
+        elicitor,
+        out / "responses",
+        model=elicit_cfg["model"],
+        effort=elicit_cfg["effort"],
+        offline=args.offline,
+    )
+    result = rb.score(
+        plan,
+        store,
+        agents,
+        config.data,
+        grant_path,
+        workers=args.workers,
+        prior_floor=elicit_cfg["prior_floor"],
+    )
+    out.mkdir(parents=True, exist_ok=True)
+    plan.to_parquet(out / "plan.parquet", index=False)
+    for name in ["candidates", "passages", "measurements", "priors", "channel_votes"]:
+        df = getattr(result, name)
+        if not df.empty:
+            tbl.write(df, name, out)
+    for name in ["features", "marks", "examples", "failures"]:
+        df = getattr(result, name)
+        if not df.empty:
+            df.to_parquet(out / f"{name}.parquet", index=False)
+    usage = sp.usage_summary(out / "responses")
+    manifest = _manifest(config, {"measurements": result.measurements}, "rebuild-pilot") | {
+        "backend": backend,
+        "terms": len(plan),
+        "agents_by_patent": counts,
+        "requests_asked": store.asked,
+        "requests_served_from_disk": store.served,
+        "failures": len(result.failures),
+        "usage": json.loads(usage.to_json()) if not usage.empty else {},
+    }
+    (out / "run.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(f"Asked {store.asked} new request(s); {store.served} served from disk.")
+    if not result.failures.empty:
+        print(f"{len(result.failures)} request(s) failed; see {out / 'failures.parquet'}")
+        return 1
+    return 0
 
 
 def cmd_instrument_tests(args: argparse.Namespace) -> int:
@@ -1523,6 +1622,24 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--offline", action="store_true", help="read stored responses only")
     p.set_defaults(func=cmd_instrument_tests)
+
+    p = sub.add_parser(
+        "rebuild-pilot",
+        help="score the pilot's proposals with the rebuilt core (rebuild step 3)",
+    )
+    p.add_argument(
+        "--scoring", type=Path, default=Path("data/pilot/scoring"), help="Phase 2's plan"
+    )
+    p.add_argument("--raw", type=Path, default=Path("data/raw"), help="download cache")
+    p.add_argument("--out", type=Path, default=Path("data/pilot/rebuild"))
+    p.add_argument("--patent", action="append", help="repeatable; default: every planned patent")
+    p.add_argument("--term", action="append", help="repeatable; default: every planned term")
+    p.add_argument("--workers", type=int, default=5, help="concurrent requests")
+    p.add_argument("--max-requests", type=int, help="ask at most this many new requests")
+    p.add_argument("--allow-api", action="store_true", help="let the API backend spend credit")
+    p.add_argument("--dry-run", action="store_true", help="count requests only")
+    p.add_argument("--offline", action="store_true", help="read stored responses only")
+    p.set_defaults(func=cmd_rebuild_pilot)
 
     p = sub.add_parser(
         "candidates-pilot",
