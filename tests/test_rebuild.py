@@ -10,7 +10,7 @@ from markmanator.scoring import pilot as sp
 from markmanator.scoring import rebuild as rb
 from markmanator.scoring.backends import Elicited
 from markmanator.scoring.features import example_keys
-from test_score_pilot import _tables, grant_file  # noqa: F401 (fixture)
+from test_score_pilot import _tables, grant_file  # noqa: F401, F811 (fixture)
 
 
 def _passages(*ids_channels):
@@ -112,7 +112,7 @@ class FakeElicitor:
         return Elicited({"passages": scored}, self.model, {"output_tokens": 5})
 
 
-def test_rebuild_scores_both_orders_and_counts_one_example_once(grant_file, tmp_path):
+def test_rebuild_scores_both_orders_and_counts_one_example_once(grant_file, tmp_path):  # noqa: F811
     config = load_config("configs/rebuild.yaml")
     cases, terms, candidates = _tables()
     plan, _ = sp.plan_terms(terms, candidates, cases, lambda n: grant_file)
