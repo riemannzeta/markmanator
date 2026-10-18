@@ -4,10 +4,11 @@
 scoring:
   elicitation:
     backend: claude_code
-    # Stop asking once the plan's five-hour or weekly window is this full, so
-    # at least half of each window stays with the plan's owner. A rerun
+    # Stop asking once the plan's five-hour or weekly window is this full
+    # (Michael, 2026-10-18: run close to the limits). The margin covers
+    # requests still in flight, so none spills into extra usage. A rerun
     # resumes from stored responses after the window resets.
-    plan_ceiling: 0.5
+    plan_ceiling: 0.95
     # Ten agents; a patent gets all ten when it runs past `long_patent_tokens`
     # (30 of the pilot's 141 terms), the first five otherwise. The first five
     # are Phase 2's.
