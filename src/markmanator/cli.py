@@ -814,6 +814,321 @@ def _print_diagnostics(report: dict) -> None:
     print(report["snr"].round(3).to_string(index=False))
 
 
+def cmd_recall_probe(args: argparse.Namespace) -> int:
+    import logging
+
+    from markmanator.scoring import pilot as sp
+    from markmanator.validate import recall as rp
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    for noisy in ("httpx", "httpx2", "anthropic"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+    config = load_config(args.config)
+    data = args.data
+    claims_path = data / "candidates" / "plan.parquet"
+    items = rp.probe_items(
+        pd.read_parquet(data / "cases.parquet"),
+        pd.read_parquet(data / "terms.parquet"),
+        pd.read_parquet(data / "candidates.parquet"),
+        pd.read_parquet(data / "outcomes.parquet"),
+        pd.read_parquet(claims_path) if claims_path.exists() else None,
+        cutoff=args.cutoff,
+    )
+    if args.limit:
+        items = items.groupby("case_id").head(args.limit).reset_index(drop=True)
+    elicit_cfg = config["scoring"]["elicitation"]
+    models = args.model or [elicit_cfg["model"]]
+    print(
+        f"{len(items)} ruled terms in {items['case_id'].nunique()} cases; "
+        f"{int(items['post_cutoff'].sum())} decided after {args.cutoff}. "
+        f"Requests: {len(items) * len(rp.CONDITIONS) * len(models)}"
+    )
+    if args.dry_run:
+        return 0
+    out = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    items.to_parquet(out / "items.parquet", index=False)
+
+    stores: dict[str, sp.ResponseStore] = {}
+
+    def condition_view(model: str):
+        elicitor = None
+        if not args.offline:
+            from markmanator.scoring.backends import ClaudeElicitor
+
+            # No fallback: the probe tests exactly the named model.
+            elicitor = ClaudeElicitor(
+                model=model,
+                effort=args.effort,
+                max_tokens=elicit_cfg["max_tokens"],
+                fallbacks=None,
+            )
+        store = sp.ResponseStore(
+            elicitor,
+            out / "responses" / model,
+            model=model,
+            effort=args.effort,
+            offline=args.offline,
+        )
+        stores[model] = store
+        return lambda condition: store.view(f"recall_{condition}", "probe")
+
+    results, failures = rp.run_probe(
+        items, {m: condition_view(m) for m in models}, workers=args.workers
+    )
+    if results.empty:
+        print("No responses.")
+        return 1
+    scored = rp.score_responses(results, items)
+    summary = rp.summarize(scored)
+    scored.to_parquet(out / "results.parquet", index=False)
+    summary.to_parquet(out / "summary.parquet", index=False)
+    if failures:
+        pd.DataFrame(failures).to_parquet(out / "failures.parquet", index=False)
+    usage = {}
+    for m in models:
+        u = sp.usage_summary(out / "responses" / m)
+        if not u.empty:
+            usage[m] = json.loads(u.to_json())
+    manifest = {
+        "command": "recall-probe",
+        "created": datetime.now(UTC).isoformat(timespec="seconds"),
+        "markmanator_version": version("markmanator"),
+        "models": models,
+        "effort": args.effort,
+        "cutoff": args.cutoff,
+        "prompt_id": scored["prompt_id"].iloc[0],
+        "terms": len(items),
+        "requests_asked": sum(s.asked for s in stores.values()),
+        "requests_served_from_disk": sum(s.served for s in stores.values()),
+        "failures": len(failures),
+        "usage": usage,
+    }
+    (out / "run.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    pd.set_option("display.width", 200)
+    print(summary.round(3).to_string(index=False))
+    if failures:
+        print(f"{len(failures)} request(s) failed; see {out / 'failures.parquet'}")
+        return 1
+    return 0
+
+
+def cmd_joint_pilot(args: argparse.Namespace) -> int:
+    import logging
+
+    from markmanator.aggregate.posterior import build_evidence
+    from markmanator.aggregate.regimes import Regime
+    from markmanator.diagnostics.loops import loop_coherence
+    from markmanator.scoring import joint as jt
+    from markmanator.scoring import pilot as sp
+    from markmanator.scoring.bayes_factor import elicit_bayes_factors
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    for noisy in ("httpx", "httpx2", "anthropic"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+    config = load_config(args.config)
+    data, out = args.data, args.out
+    cands = pd.read_parquet(data / "candidates.parquet")
+    plan = pd.read_parquet(data / "plan.parquet").set_index("term_id")
+    passages = pd.read_parquet(data / "passages.parquet")
+    priors = pd.read_parquet(data / "priors.parquet")
+    stored = pd.read_parquet(data / "measurements.parquet")
+    stored = stored[stored["synonym_branch"] == tbl.NO_BRANCH]
+    elicit_cfg = config["scoring"]["elicitation"]
+    model = args.model or elicit_cfg["model"]
+    # With a reference design, half the agents score against the plaintiff's
+    # proposal and half against the defendant's; each half repeats the
+    # configured agents' mix of variants. A centered design has no reference.
+    variants = [a.get("prompt_variant", "plain") for a in elicit_cfg["agents"]]
+    half = (args.agents + 1) // 2
+    agents = [
+        {
+            "agent_id": f"agent-{i + 1:02d}",
+            "prompt_variant": variants[(i % half) % len(variants)],
+            "order_seed": i + 1,
+            "reference": (
+                None if args.design == "centered" else "plaintiff" if i < half else "defendant"
+            ),
+        }
+        for i in range(args.agents)
+    ]
+    terms = args.term
+    regimes = args.regime or list(config["regimes"])
+    pairs = {
+        t: list(
+            stored.loc[stored["term_id"] == t, ["cand_a", "cand_b"]]
+            .drop_duplicates()
+            .itertuples(index=False)
+        )
+        for t in terms
+    }
+    n_pair = sum(len(p) for p in pairs.values()) * len(agents) if args.pairwise else 0
+    print(
+        f"{len(terms)} term(s), {len(agents)} agents on {model}: "
+        f"{len(terms) * len(agents)} joint requests, {n_pair} pairwise"
+    )
+    if args.dry_run:
+        return 0
+    elicitor = None
+    if not args.offline:
+        from markmanator.scoring.backends import ClaudeElicitor
+
+        elicitor = ClaudeElicitor(
+            model=model, effort=args.effort, max_tokens=elicit_cfg["max_tokens"], fallbacks=None
+        )
+    store = sp.ResponseStore(
+        elicitor, out / "responses", model=model, effort=args.effort, offline=args.offline
+    )
+
+    def term_inputs(t: str):
+        c = cands[cands["term_id"] == t]
+        row = plan.loc[t]
+        return (
+            list(c[["cand_id", "text"]].itertuples(index=False, name=None)),
+            row,
+            passages[passages["patent_no"] == row["patent_no"]],
+        )
+
+    jobs = []
+    for t in terms:
+        cand_list, row, pas = term_inputs(t)
+        texts = dict(cand_list)
+        for a in agents:
+            reference = f"{t}:{a['reference']}" if a["reference"] else None
+            jobs.append(
+                (
+                    f"joint|{a['agent_id']}|{t}",
+                    lambda a=a, t=t, cl=cand_list, row=row, pas=pas, ref=reference: jt.elicit_joint(
+                        store.view("bayes_factor_joint", a["agent_id"]),
+                        a,
+                        t,
+                        row["claim_text"],
+                        row["term"],
+                        cl,
+                        ref,
+                        pas,
+                    ),
+                )
+            )
+            for x, y in pairs[t] if args.pairwise else ():
+                jobs.append(
+                    (
+                        f"pair|{a['agent_id']}|{t}|{x}|{y}",
+                        lambda a=a, t=t, row=row, pas=pas, x=x, y=y, tx=texts: elicit_bayes_factors(
+                            store.view("bayes_factor", a["agent_id"]),
+                            a,
+                            t,
+                            row["claim_text"],
+                            row["term"],
+                            (x, tx[x]),
+                            (y, tx[y]),
+                            pas,
+                        ),
+                    )
+                )
+    results, failures = sp._run(jobs, args.workers)
+    joint_scores = pd.concat(
+        [v for k, v in results.items() if k.startswith("joint|")], ignore_index=True
+    )
+    methods = {
+        "stored pairwise": stored[stored["term_id"].isin(terms)],
+        "joint": jt.pairwise(joint_scores),
+    }
+    if args.pairwise:
+        pw = [v for k, v in results.items() if k.startswith("pair|")]
+        if pw:
+            methods[f"pairwise, {model}"] = pd.concat(pw, ignore_index=True)
+
+    posts, loops = [], []
+    for method, m in methods.items():
+        m = sp._complete(m)
+        lc = loop_coherence(m, config.data)
+        if not lc.empty:
+            loops.append(lc.assign(method=method))
+        for t in terms:
+            ids = sorted(cands.loc[cands["term_id"] == t, "cand_id"])
+            for name in regimes:
+                regime = Regime.from_config(config, name)
+                ev = build_evidence(
+                    t,
+                    ids,
+                    priors,
+                    m,
+                    passages,
+                    config.channels,
+                    prior_source=regime.prior_source,
+                    prior_fallback=regime.prior_fallback,
+                )
+                lp = ev.log_posterior(regime.default)
+                posts.append(
+                    pd.DataFrame(
+                        {"term_id": t, "cand_id": lp.index, "probability": np.exp(lp.values)}
+                    ).assign(method=method, regime=name)
+                )
+    posteriors = pd.concat(posts, ignore_index=True)
+    loops = pd.concat(loops, ignore_index=True) if loops else pd.DataFrame()
+    invariance = pd.concat(
+        [
+            jt.reference_invariance(g, f"{t}:plaintiff").assign(term_id=t)
+            for t, g in joint_scores.groupby("term_id")
+        ]
+    ).reset_index()  # with a centered design, one column: there is no reference
+
+    out.mkdir(parents=True, exist_ok=True)
+    joint_scores.to_parquet(out / "joint_scores.parquet", index=False)
+    for method, m in methods.items():
+        m.to_parquet(
+            out / f"measurements_{method.split(',')[0].replace(' ', '_')}.parquet", index=False
+        )
+    posteriors.to_parquet(out / "posteriors.parquet", index=False)
+    invariance.to_parquet(out / "reference_invariance.parquet", index=False)
+    if not loops.empty:
+        loops.assign(loop=loops["loop"].map(" > ".join)).to_parquet(
+            out / "loops.parquet", index=False
+        )
+    if failures:
+        pd.DataFrame(failures).to_parquet(out / "failures.parquet", index=False)
+    u = sp.usage_summary(out / "responses")
+    manifest = {
+        "command": "joint-pilot",
+        "created": datetime.now(UTC).isoformat(timespec="seconds"),
+        "markmanator_version": version("markmanator"),
+        "config_hash": config.hash,
+        "model": model,
+        "effort": args.effort,
+        "agents": agents,
+        "terms": terms,
+        "requests_asked": store.asked,
+        "requests_served_from_disk": store.served,
+        "failures": len(failures),
+        "usage": json.loads(u.to_json()) if not u.empty else {},
+    }
+    (out / "run.json").write_text(json.dumps(manifest, indent=2) + "\n")
+
+    pd.set_option("display.width", 200)
+    short = posteriors.assign(cand=posteriors["cand_id"].str.rsplit(":", n=1).str[-1])
+    print(
+        short.pivot_table(
+            index=["term_id", "cand"], columns=["regime", "method"], values="probability"
+        )
+        .round(3)
+        .to_string()
+    )
+    if not loops.empty:
+        print(
+            loops.groupby("method")["sum"]
+            .agg(lambda s: s.abs().median())
+            .rename("median |loop|")
+            .round(2)
+            .to_string()
+        )
+    print(invariance.round(2).to_string(index=False))
+    if failures:
+        print(f"{len(failures)} request(s) failed; see {out / 'failures.parquet'}")
+        return 1
+    return 0
+
+
 def cmd_demo(args: argparse.Namespace) -> int:
     from markmanator.demo import synthetic_tables
 
@@ -974,6 +1289,59 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", type=Path)
     p.add_argument("--regime", default="phillips")
     p.set_defaults(func=cmd_diagnose)
+
+    p = sub.add_parser(
+        "recall-probe",
+        help="ask whether a model remembers the pilot's rulings, with the case named and withheld",
+    )
+    p.add_argument("--data", type=Path, default=Path("data/pilot"))
+    p.add_argument("--out", type=Path, default=Path("data/pilot/recall_probe"))
+    p.add_argument(
+        "--model", action="append", help="repeatable; default: the configured scoring model"
+    )
+    p.add_argument("--effort", default="high", help="effort for every model")
+    p.add_argument(
+        "--cutoff", default="2026-07-01", help="orders on or after this date form the control"
+    )
+    p.add_argument("--limit", type=int, help="at most this many terms per case")
+    p.add_argument("--workers", type=int, default=8, help="concurrent requests")
+    p.add_argument("--dry-run", action="store_true", help="count requests only")
+    p.add_argument("--offline", action="store_true", help="build tables from stored responses only")
+    p.set_defaults(func=cmd_recall_probe)
+
+    p = sub.add_parser(
+        "joint-pilot",
+        help="score a term's whole candidate set in one request per agent",
+    )
+    p.add_argument(
+        "--data",
+        type=Path,
+        default=Path("data/pilot/rounds_rebuild"),
+        help="a rounds-pilot output: candidates, plan, passages, priors, measurements",
+    )
+    p.add_argument("--out", type=Path, default=Path("data/pilot/joint"))
+    p.add_argument("--term", action="append", required=True, help="repeatable")
+    p.add_argument("--model", help="default: the configured scoring model")
+    p.add_argument("--effort", default="high")
+    p.add_argument("--agents", type=int, default=10, help="with --design reference, half per party")
+    p.add_argument(
+        "--design",
+        choices=["centered", "reference"],
+        default="centered",
+        help="center every passage's scores, or score against a party's proposal",
+    )
+    p.add_argument(
+        "--pairwise",
+        action="store_true",
+        help="also rescore the stored pairs with the pairwise prompt and the same agents",
+    )
+    p.add_argument(
+        "--regime", action="append", default=None, help="repeatable; default: every regime"
+    )
+    p.add_argument("--workers", type=int, default=8, help="concurrent requests")
+    p.add_argument("--dry-run", action="store_true", help="count requests only")
+    p.add_argument("--offline", action="store_true", help="build tables from stored responses only")
+    p.set_defaults(func=cmd_joint_pilot)
 
     p = sub.add_parser("demo", help="run the pipeline on a synthetic term")
     p.add_argument("--out", type=Path, default=Path("data/demo"))
