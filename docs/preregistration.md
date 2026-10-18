@@ -2,6 +2,8 @@
 
 **Status: registered 2026-10-15.** Michael Frank Martin approved the thresholds as drafted. The plan names the results that would show the approach fails; this document turns each into a test with a threshold. This commit's timestamp is the registration date: it precedes any reading of the pilot's adopted constructions. The claim construction orders were downloaded on 2026-10-14 and read only by a regex for patent numbers.
 
+Deviation D1 (registered 2026-10-18; see Deviations at the end) replaces the definition of the test split, criterion A4, and the commitment on test-split membership.
+
 λ stays fixed from doctrine (the configuration's default tables) throughout. Outcomes test the model and never train it.
 
 ## Definitions
@@ -46,7 +48,7 @@ A5 sets a high bar: the district judge's accuracy against the Federal Circuit eq
 
 ### D1. Screened pre-cutoff cases join the test split
 
-**Status: drafted 2026-10-18, awaiting approval.** D1 takes effect when Michael Frank Martin approves it, and the commit that records his approval dates it. Until then the text above governs.
+**Status: registered 2026-10-18.** Michael Frank Martin approved D1 as drafted. This commit's timestamp is its registration date, and it precedes any posterior for a held-out case.
 
 **Reason.** The test split admitted only orders issued after every scoring model's training cutoff, so that a model that remembered a ruling could not pass for a skilled one. Only 2 of the 63 validation cases met that rule, and both are pilot cases, which shaped the design and cannot test it. The recall probe (`markmanator recall-probe`, commit b206690) measures memory directly. It asked each model about 175 pre-cutoff pilot terms twice, once naming the case and once withholding the case name, docket, court, patent number and date. Naming the case changed the log score of the court's side by +0.007 nats per term for Opus 5.5 (95% interval −0.052 to +0.059) and by +0.008 for Sonnet 5.5 (−0.025 to +0.038), and neither model said it remembered a specific ruling. A screen can therefore test each pre-cutoff case for memory, where the date rule excluded them all.
 
