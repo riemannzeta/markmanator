@@ -63,6 +63,29 @@ def test_plant_adds_alternating_definitions_before_the_claims(passages):
     assert ed.passages["section"].iloc[-3] == "DETAILED DESCRIPTION"
 
 
+def test_terms_with_the_same_proposals_share_a_side(passages):
+    ps, _ = passages
+    same = ("“changing the appearance”", "Plain and ordinary meaning.")
+    plan = pd.DataFrame(
+        {
+            "term_id": ["c1#t01", "c1#t02", "c1#t03", "c1#t04"],
+            "patent_no": "1234567",
+            "term": ["server", "modifying [a cursor]", "modify [said cursor]", "modifying [it]"],
+            "text_a": ["“a computer”", *[same[0]] * 3],
+            "text_b": ["Plain and ordinary meaning.", *[same[1]] * 3],
+        }
+    )
+    ed = it.plant(ps, plan, "plant-1", "a")
+    assert [p["side"] for p in ed.probes] == ["a", "b", "b", "b"]
+    added = ed.passages[ed.passages["passage_id"].isin([p["passage_id"] for p in ed.probes])]
+    assert added["text"].tolist()[1:] == [
+        'As used herein, the term "modifying" has its plain and ordinary meaning.',
+        'As used herein, the term "modify" has its plain and ordinary meaning.',
+    ]
+    where = {p["term_id"]: p["passage_id"] for p in ed.probes}
+    assert where["c1#t02"] == where["c1#t04"] != where["c1#t03"]
+
+
 def test_repeat_copies_each_source(passages):
     ps, _ = passages
     ed = it.repeat(ps, ["1234567:p0003"], 3, "repeat-3")

@@ -7,7 +7,8 @@ again through the configured backend (Follow-up 8):
 - planted definitions: a new paragraph says 'As used herein, the term "X"
   means C', with C one party's proposal. Log B on that paragraph should
   approach the scale's +-9 toward C. Two edited specifications plant every
-  term's definition, alternating sides, so each term is defined both ways.
+  term's definition, alternating sides, so each term is defined both ways;
+  terms with the same two proposals share a side.
 - repeated examples: the patent's most discriminating embodiment paragraphs
   appear 3 and 10 times. Agents score each copy, so the copies' total shows
   how repetition adds up: about 1 times the single copy's log B if agents
@@ -150,26 +151,44 @@ def plantable(plan: pd.DataFrame) -> pd.DataFrame:
     return plan[ok]
 
 
+def bare_term(term: str) -> str:
+    """The term as a definition names it: bracketed claim context and stray quotes dropped."""
+    text = re.sub(r"\[[^\]]*\]", " ", term)
+    text = text.strip(" " + _QUOTES)
+    return re.sub(r"\s+", " ", text)
+
+
 def plant(passages: pd.DataFrame, plan: pd.DataFrame, condition: str, first: str) -> Edited:
-    """Each plantable term's definition, as one party proposed it; sides alternate from `first`."""
+    """Each plantable term's definition, as one party proposed it; sides alternate from `first`.
+
+    Terms whose parties made the same two proposals ("modify", "modifying",
+    "transforming") share a side, so no edited specification defines them
+    against each other, and identical sentences appear once.
+    """
     plan = plantable(plan)
-    ids = _new_ids(passages, str(passages["patent_no"].iloc[0]), len(plan))
+    groups = list(dict.fromkeys(zip(plan["text_a"], plan["text_b"], strict=True)))
+    other = "b" if first == "a" else "a"
+    sentences: dict[str, list[tuple[str, str]]] = {}
+    for t in plan.itertuples():
+        side = first if groups.index((t.text_a, t.text_b)) % 2 == 0 else other
+        text = definition_sentence(bare_term(t.term), t.text_a if side == "a" else t.text_b)
+        sentences.setdefault(text, []).append((t.term_id, side))
+    ids = _new_ids(passages, str(passages["patent_no"].iloc[0]), len(sentences))
     heading = _spec_heading(passages)
     rows, probes = [], []
-    for i, (pid, t) in enumerate(zip(ids, plan.itertuples(), strict=True)):
-        side = first if i % 2 == 0 else ("b" if first == "a" else "a")
-        text = definition_sentence(t.term, t.text_a if side == "a" else t.text_b)
+    for pid, (text, terms) in zip(ids, sentences.items(), strict=True):
         rows.append({"passage_id": pid, "text": text, "section": heading})
-        probes.append(
+        probes += [
             {
                 "condition": condition,
                 "kind": "planted",
                 "passage_id": pid,
-                "term_id": t.term_id,
+                "term_id": term_id,
                 "side": side,
                 "source_id": None,
             }
-        )
+            for term_id, side in terms
+        ]
     return Edited(condition, _insert(passages, rows) if rows else passages, probes)
 
 
