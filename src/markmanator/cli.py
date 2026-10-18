@@ -513,6 +513,100 @@ def cmd_backend_check(args: argparse.Namespace) -> int:
     return 0 if manifest.get("verdict", {}).get("passed") else 1
 
 
+def cmd_prosecution_pilot(args: argparse.Namespace) -> int:
+    import logging
+
+    from markmanator.ingest.prosecution import wrapper_documents
+    from markmanator.ingest.uspto import USPTO
+    from markmanator.scoring import instrument as it
+    from markmanator.scoring import pilot as sp
+    from markmanator.scoring import prosecution as pr
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    config = load_config(args.config)
+    elicit_cfg = config["scoring"]["elicitation"]
+    backend = elicit_cfg.get("backend", "api")
+    plan = pd.read_parquet(args.scoring / "plan.parquet")
+    if args.patent:
+        plan = plan[plan["patent_no"].isin(args.patent)]
+    out = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    docs_path = out / "documents.parquet"
+    if args.offline and docs_path.exists():
+        docs = pd.read_parquet(docs_path)
+        docs = docs[docs["patent_no"].isin(plan["patent_no"])]
+    else:
+        uspto = USPTO(config, args.raw)
+        frames = [wrapper_documents(uspto, p) for p in sorted(plan["patent_no"].unique())]
+        docs = pd.concat([f for f in frames if not f.empty], ignore_index=True)
+        docs.to_parquet(docs_path, index=False)
+    print(
+        f"{len(docs)} file-wrapper papers, {int(docs['pages'].sum())} pages, for "
+        f"{docs['patent_no'].nunique()} of {plan['patent_no'].nunique()} patent(s)"
+    )
+    print(docs.groupby("code")["pages"].agg(["count", "sum"]).to_string())
+    if args.dry_run:
+        return 0
+
+    elicitor = None
+    if not args.offline:
+        if backend == "api" and not args.allow_api:
+            print("The configured backend is the API, which spends credit; pass --allow-api.")
+            return 2
+        from markmanator.scoring.backends import make_elicitor
+
+        elicitor = make_elicitor(elicit_cfg)
+        if args.max_requests is not None:
+            elicitor = it.Capped(elicitor, args.max_requests)
+    store = sp.ResponseStore(
+        elicitor,
+        out / "responses",
+        model=elicit_cfg["model"],
+        effort=elicit_cfg["effort"],
+        offline=args.offline,
+    )
+    reader = elicit_cfg["agents"][0]["agent_id"]
+    jobs = [
+        (
+            f"prosecution|{d.doc_id}",
+            lambda d=d: pr.elicit_excerpts(
+                store.view("prosecution", reader), d, plan[plan["patent_no"] == d.patent_no]
+            ),
+        )
+        for d in (row for _, row in docs.iterrows())
+    ]
+    results, failures = sp._run(jobs, args.workers)
+    excerpts = (
+        pd.concat(dict(sorted(results.items())).values(), ignore_index=True)
+        if results
+        else pd.DataFrame(columns=["doc_id", "text", "term_ids", "page"])
+    )
+    passages = pr.prosecution_passages(docs, excerpts)
+    excerpts.to_parquet(out / "excerpts.parquet", index=False)
+    passages.to_parquet(out / "passages.parquet", index=False)
+    usage = sp.usage_summary(out / "responses")
+    manifest = _manifest(config, {"measurements": pd.DataFrame()}, "prosecution-pilot") | {
+        "backend": backend,
+        "documents": len(docs),
+        "pages": int(docs["pages"].sum()),
+        "passages": len(passages),
+        "requests_asked": store.asked,
+        "requests_served_from_disk": store.served,
+        "failures": len(failures),
+        "usage": json.loads(usage.to_json()) if not usage.empty else {},
+    }
+    (out / "run.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(
+        f"{len(passages)} passages from {excerpts['doc_id'].nunique()} papers; "
+        f"asked {store.asked} new request(s), {store.served} served from disk."
+    )
+    if failures:
+        pd.DataFrame(failures).to_parquet(out / "failures.parquet", index=False)
+        print(f"{len(failures)} request(s) failed; see {out / 'failures.parquet'}")
+        return 1
+    return 0
+
+
 def cmd_rebuild_pilot(args: argparse.Namespace) -> int:
     import logging
 
@@ -572,6 +666,7 @@ def cmd_rebuild_pilot(args: argparse.Namespace) -> int:
         effort=elicit_cfg["effort"],
         offline=args.offline,
     )
+    prosecution = pd.read_parquet(args.prosecution) if args.prosecution else None
     result = rb.score(
         plan,
         store,
@@ -580,6 +675,7 @@ def cmd_rebuild_pilot(args: argparse.Namespace) -> int:
         grant_path,
         workers=args.workers,
         prior_floor=elicit_cfg["prior_floor"],
+        prosecution=prosecution,
     )
     out.mkdir(parents=True, exist_ok=True)
     plan.to_parquet(out / "plan.parquet", index=False)
@@ -1634,12 +1730,34 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", type=Path, default=Path("data/pilot/rebuild"))
     p.add_argument("--patent", action="append", help="repeatable; default: every planned patent")
     p.add_argument("--term", action="append", help="repeatable; default: every planned term")
+    p.add_argument(
+        "--prosecution",
+        type=Path,
+        help="prosecution passages (prosecution-pilot's passages.parquet)",
+    )
     p.add_argument("--workers", type=int, default=5, help="concurrent requests")
     p.add_argument("--max-requests", type=int, help="ask at most this many new requests")
     p.add_argument("--allow-api", action="store_true", help="let the API backend spend credit")
     p.add_argument("--dry-run", action="store_true", help="count requests only")
     p.add_argument("--offline", action="store_true", help="read stored responses only")
     p.set_defaults(func=cmd_rebuild_pilot)
+
+    p = sub.add_parser(
+        "prosecution-pilot",
+        help="read the planned patents' file wrappers for statements on disputed terms",
+    )
+    p.add_argument(
+        "--scoring", type=Path, default=Path("data/pilot/scoring"), help="Phase 2's plan"
+    )
+    p.add_argument("--raw", type=Path, default=Path("data/raw"), help="download cache")
+    p.add_argument("--out", type=Path, default=Path("data/pilot/prosecution"))
+    p.add_argument("--patent", action="append", help="repeatable; default: every planned patent")
+    p.add_argument("--workers", type=int, default=5, help="concurrent requests")
+    p.add_argument("--max-requests", type=int, help="ask at most this many new requests")
+    p.add_argument("--allow-api", action="store_true", help="let the API backend spend credit")
+    p.add_argument("--dry-run", action="store_true", help="list and download the papers only")
+    p.add_argument("--offline", action="store_true", help="read stored responses only")
+    p.set_defaults(func=cmd_prosecution_pilot)
 
     p = sub.add_parser(
         "candidates-pilot",

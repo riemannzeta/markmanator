@@ -12,12 +12,19 @@ A prompt may mark a cacheable prefix with `CACHE_MARK`: the text before the
 mark becomes its own content block with a cache breakpoint. Bayes factor
 prompts put a patent's passages there, so every term scored against the same
 patent and agent reads them from the cache.
+
+A prompt may also attach a PDF with `pdf_mark(path)`: the mark becomes a
+document block, so the model reads a scanned file-wrapper paper page by page.
+The mark names the file, not its bytes, so a stored response's key stays short.
 """
 
 from __future__ import annotations
 
+import base64
 import json
+import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -27,6 +34,12 @@ KEY_ENV = ["MARKMANATOR_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"]
 # A key not scoped to a workspace must name one on every request.
 WORKSPACE_ENV = ["MARKMANATOR_ANTHROPIC_WORKSPACE_ID", "ANTHROPIC_WORKSPACE_ID"]
 CACHE_MARK = "\n<<<cache>>>\n"
+PDF_MARK = re.compile(r"<<<pdf:(.+?)>>>")
+
+
+def pdf_mark(path: str | Path) -> str:
+    """A placeholder that `content_blocks` replaces with the PDF at `path`."""
+    return f"<<<pdf:{Path(path).resolve()}>>>"
 
 
 class Refused(RuntimeError):
@@ -125,14 +138,29 @@ class ClaudeElicitor:
 
 
 def content_blocks(prompt: str) -> list[dict[str, Any]]:
-    """The prompt as text blocks, with a cache breakpoint after a marked prefix."""
+    """The prompt as text and document blocks, with a cache breakpoint after a marked prefix."""
     if CACHE_MARK not in prompt:
-        return [{"type": "text", "text": prompt}]
+        return _with_documents(prompt)
     prefix, rest = prompt.split(CACHE_MARK, 1)
-    return [
-        {"type": "text", "text": prefix, "cache_control": {"type": "ephemeral"}},
-        {"type": "text", "text": rest},
-    ]
+    head = _with_documents(prefix)
+    head[-1] = head[-1] | {"cache_control": {"type": "ephemeral"}}
+    return head + _with_documents(rest)
+
+
+def _with_documents(text: str) -> list[dict[str, Any]]:
+    """Text blocks, with each `pdf_mark` replaced by a base64 document block."""
+    parts = PDF_MARK.split(text)
+    if len(parts) == 1:
+        return [{"type": "text", "text": text}]
+    blocks = []
+    for i, part in enumerate(parts):
+        if i % 2:
+            data = base64.b64encode(Path(part).read_bytes()).decode()
+            source = {"type": "base64", "media_type": "application/pdf", "data": data}
+            blocks.append({"type": "document", "source": source})
+        elif part.strip():
+            blocks.append({"type": "text", "text": part})
+    return blocks
 
 
 def _usage(response: Any) -> dict[str, int]:

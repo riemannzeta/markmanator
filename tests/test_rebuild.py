@@ -143,3 +143,32 @@ def test_rebuild_scores_both_orders_and_counts_one_example_once(grant_file, tmp_
     lp = np.log(post["probability"])
     assert np.isclose(lp[a] - lp[b], 2.5)
     assert np.isclose(lp[a] - lp[other], 1.25)
+
+
+def test_prosecution_passages_join_the_listing(grant_file, tmp_path):  # noqa: F811
+    config = load_config("configs/rebuild.yaml")
+    cases, terms, candidates = _tables()
+    plan, _ = sp.plan_terms(terms, candidates, cases, lambda n: grant_file)
+    prosecution = pd.DataFrame(
+        {
+            "passage_id": ["1234567:h001"],
+            "patent_no": "1234567",
+            "text": ["Applicant argues the claimed fastener is threaded."],
+            "channel": pd.Series([None], dtype="string"),
+            "channel_agreement": float("nan"),
+            "section": "PROSECUTION HISTORY (applicant's remarks, 2010-10-25)",
+            "doc_id": "D1",
+        }
+    )
+    seen = []
+
+    class Watching(FakeElicitor):
+        def ask(self, prompt, schema):
+            seen.append(prompt)
+            return super().ask(prompt, schema)
+
+    store = sp.ResponseStore(Watching(), tmp_path / "responses")
+    agents = config["scoring"]["elicitation"]["agents"]
+    rb.score(plan, store, agents, config.data, lambda n: grant_file, prosecution=prosecution)
+    bf = [p for p in seen if "Drafter A" in p]
+    assert bf and all("[1234567:h001] (PROSECUTION HISTORY" in p for p in bf)

@@ -11,6 +11,9 @@ For each planned term the rebuild asks:
 - channel votes: the channel prompt names statements about the invention as
   a whole, which step 2 found agents filing as embodiments.
 
+Prosecution-history excerpts (`scoring.prosecution`), when given, join each
+patent's passages, so the agents read them beside the specification.
+
 Patents longer than `long_patent_tokens` get every configured agent; others
 get the first `agents_short`. Example passages with the same marks count
 once in aggregation (`examples.parquet`). Responses are stored before any
@@ -100,12 +103,18 @@ def score(
     grant_path: Callable[[str], Path | None],
     workers: int = 8,
     prior_floor: float = 1e-4,
+    prosecution: pd.DataFrame | None = None,
 ) -> RebuildResult:
+    """Score the plan. `prosecution` holds file-wrapper passages to add to each patent's."""
     settings = config["rebuild"]
     channels = config["channels"]
     passages_by_patent = {
         p: grant_passages(parse_grant(grant_path(p), p)) for p in sorted(plan["patent_no"].unique())
     }
+    if prosecution is not None and not prosecution.empty:
+        for p, ps in passages_by_patent.items():
+            extra = prosecution.loc[prosecution["patent_no"] == p, list(ps.columns)]
+            passages_by_patent[p] = pd.concat([ps, extra], ignore_index=True)
     roster = {p: agents_for(ps, agents, settings) for p, ps in passages_by_patent.items()}
     feature_agent = agents[0]["agent_id"]
 
