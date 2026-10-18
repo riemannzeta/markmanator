@@ -119,6 +119,12 @@ def _resolve_id(pid: str, ids: list[str]) -> str:
     return matches[0] if len(matches) == 1 else pid
 
 
+def pair_flipped(agent: dict[str, Any], term_id: str, cand_a: str, cand_b: str) -> bool:
+    """Whether the agent sees the pair reversed, with cand_b shown as construction A."""
+    rng = random.Random(f"{agent['order_seed']}|{term_id}|{cand_a}|{cand_b}")
+    return rng.random() < 0.5
+
+
 def elicit_bayes_factors(
     elicitor: Elicitor,
     agent: dict[str, Any],
@@ -130,6 +136,8 @@ def elicit_bayes_factors(
     passages: pd.DataFrame,
     paraphrase_id: str = BASE_PARAPHRASE,
     branch: tuple[str, str, str, float] | None = None,
+    passage_seed: int | None = None,
+    flip: bool | None = None,
 ) -> pd.DataFrame:
     """One agent's log B for every passage, as rows of the measurements table.
 
@@ -137,14 +145,17 @@ def elicit_bayes_factors(
     matching `paraphrase_id` to measure paraphrase stability. `branch` is
     (branch, claim term, spec term, p_same) to score one synonym branch of a
     mismatched term; the agent's own p_same is recorded with each row.
+    `passage_seed` and `flip` override the agent's passage order and pair
+    orientation, for the instrument's invariance tests.
     """
     template, prompt_id = prompts.load("bayes_factor")
     variant = agent.get("prompt_variant", "plain")
-    rng = random.Random(f"{agent['order_seed']}|{term_id}|{cand_a[0]}|{cand_b[0]}")
-    flip = rng.random() < 0.5
+    if flip is None:
+        flip = pair_flipped(agent, term_id, cand_a[0], cand_b[0])
     first, second = (cand_b, cand_a) if flip else (cand_a, cand_b)
 
-    listing, ids = passage_listing(passages, agent["order_seed"])
+    seed = agent["order_seed"] if passage_seed is None else passage_seed
+    listing, ids = passage_listing(passages, seed)
     prompt = template.substitute(
         term_text=term_text,
         claim_text=claim_text,
