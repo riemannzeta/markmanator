@@ -135,9 +135,9 @@ def cmd_parse_pilot(args: argparse.Namespace) -> int:
     out = args.data / "extractions"
     elicitor = None
     if args.elicit:
-        from markmanator.scoring.backends import ClaudeElicitor
+        from markmanator.scoring.backends import make_elicitor
 
-        elicitor = ClaudeElicitor.from_config(config["scoring"]["elicitation"])
+        elicitor = make_elicitor(config["scoring"]["elicitation"])
     missing = []
     for (case_id, kind), (prompt, prompt_id) in cx.prepare_prompts(cases, docs).items():
         prompt_path = out / cx._slug(case_id) / f"{kind}.prompt.md"
@@ -244,9 +244,9 @@ def cmd_score_pilot(args: argparse.Namespace) -> int:
 
     elicitor = None
     if not args.offline:
-        from markmanator.scoring.backends import ClaudeElicitor
+        from markmanator.scoring.backends import make_elicitor
 
-        elicitor = ClaudeElicitor.from_config(elicit_cfg)
+        elicitor = make_elicitor(elicit_cfg)
     store = sp.ResponseStore(
         elicitor,
         out / "responses",
@@ -324,10 +324,10 @@ def cmd_paraphrase_pilot(args: argparse.Namespace) -> int:
 
     elicitor = restater = None
     if not args.offline:
-        from markmanator.scoring.backends import ClaudeElicitor
+        from markmanator.scoring.backends import make_elicitor
 
-        elicitor = ClaudeElicitor.from_config(elicit_cfg)
-        restater = ClaudeElicitor.from_config(elicit_cfg | {"effort": args.restate_effort})
+        elicitor = make_elicitor(elicit_cfg)
+        restater = make_elicitor(elicit_cfg | {"effort": args.restate_effort})
     store = sp.ResponseStore(
         elicitor,
         out / "responses",
@@ -401,6 +401,115 @@ def cmd_paraphrase_pilot(args: argparse.Namespace) -> int:
     return 0
 
 
+def _same_rows(a: pd.DataFrame, b: pd.DataFrame) -> bool:
+    """Whether two measurement tables hold the same values, ignoring run labels."""
+    cols = ["term_id", "cand_a", "cand_b", "agent_id", "passage_id", "prompt_id", "model", "log_bf"]
+    if len(a) != len(b):
+        return False
+    a, b = (df[cols].sort_values(cols).reset_index(drop=True) for df in (a, b))
+    return bool((a.drop(columns="log_bf") == b.drop(columns="log_bf")).all().all()) and bool(
+        np.allclose(a["log_bf"], b["log_bf"])
+    )
+
+
+def cmd_backend_check(args: argparse.Namespace) -> int:
+    import logging
+
+    from markmanator.scoring import backend_check as bc
+    from markmanator.scoring import pilot as sp
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    config = load_config(args.config)
+    elicit_cfg = config["scoring"]["elicitation"]
+    agents = elicit_cfg["agents"]
+    patents = args.patent or bc.DEFAULT_PATENTS
+    plan = pd.read_parquet(args.scoring / "plan.parquet")
+    plan = plan[plan["patent_no"].isin(patents)]
+    if plan.empty:
+        print(f"Phase 2 scored no terms of patent(s) {', '.join(patents)}")
+        return 2
+    grants = args.raw / "uspto" / "grants"
+
+    def grant_path(patent_no: str) -> Path | None:
+        path = grants / f"{patent_no}.xml"
+        return path if path.exists() else None
+
+    print(
+        f"{len(plan)} terms of {plan['patent_no'].nunique()} patent(s); "
+        f"{len(plan) * len(agents)} requests"
+    )
+    # Rebuild Phase 2's rows from its stored answers first: every prompt must be
+    # one Phase 2 asked, word for word, before the new backend sees any.
+    reference = sp.ResponseStore(
+        None,
+        args.scoring / "responses",
+        model=elicit_cfg["model"],
+        effort=elicit_cfg["effort"],
+        offline=True,
+    )
+    rebuilt = bc.score(plan, reference, reference, agents, grant_path, args.workers)
+    canonical = tbl.read("measurements", args.scoring)
+    canonical = canonical[canonical["term_id"].isin(plan["term_id"])]
+    if not rebuilt.failures.empty:
+        print(rebuilt.failures.to_string(index=False))
+        print("Some prompts differ from Phase 2's, so nothing was asked.")
+        return 1
+    if not _same_rows(rebuilt.measurements, canonical):
+        print("Phase 2's stored answers do not rebuild its measurements, so nothing was asked.")
+        return 1
+    print("Every prompt matches Phase 2's, and its measurements rebuild exactly.")
+    if args.verify:
+        return 0
+
+    elicitor = None
+    if not args.offline:
+        from markmanator.scoring.backends import make_elicitor
+
+        raw_log = {"raw_log": str(args.raw_bodies)} if args.raw_bodies else {}
+        elicitor = make_elicitor(elicit_cfg | raw_log)
+    store = sp.ResponseStore(
+        elicitor,
+        args.out / "responses",
+        model=elicit_cfg["model"],
+        effort=elicit_cfg["effort"],
+        offline=args.offline,
+    )
+    result = bc.score(plan, store, reference, agents, grant_path, args.workers)
+    out = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    if not result.measurements.empty:
+        tbl.write(result.measurements, "measurements", out)
+    if not result.failures.empty:
+        result.failures.to_parquet(out / "failures.parquet", index=False)
+    usage = sp.usage_summary(out / "responses")
+    manifest = _manifest(config, {"measurements": result.measurements}, "backend-check") | {
+        "backend": elicit_cfg.get("backend", "api"),
+        "patents": sorted(plan["patent_no"].unique().tolist()),
+        "terms": len(plan),
+        "requests_asked": store.asked,
+        "requests_served_from_disk": store.served,
+        "failures": len(result.failures),
+        "usage": json.loads(usage.to_json()) if not usage.empty else {},
+    }
+    if result.answered:
+        stability = tbl.read("measurements", args.stability)
+        stability = stability[stability["term_id"].isin(plan["term_id"])]
+        runs = {pid: g for pid, g in stability.groupby("paraphrase_id") if pid != "base"}
+        replicate = runs.pop("replicate-1")
+        verdict, table = bc.compare(
+            canonical, replicate, result.measurements, result.answered, benchmarks=runs
+        )
+        table.to_parquet(out / "responses.parquet", index=False)
+        manifest["verdict"] = verdict
+        print(json.dumps(verdict, indent=2))
+    (out / "run.json").write_text(json.dumps(manifest, indent=2, default=str) + "\n")
+    print(f"Asked {store.asked} new request(s); {store.served} served from disk.")
+    if not result.failures.empty:
+        print(f"{len(result.failures)} request(s) failed; see {out / 'failures.parquet'}")
+        return 1
+    return 0 if manifest.get("verdict", {}).get("passed") else 1
+
+
 def cmd_candidates_pilot(args: argparse.Namespace) -> int:
     import logging
 
@@ -463,10 +572,10 @@ def cmd_candidates_pilot(args: argparse.Namespace) -> int:
 
     generator = judge = None
     if not args.offline:
-        from markmanator.scoring.backends import ClaudeElicitor
+        from markmanator.scoring.backends import make_elicitor
 
-        generator = ClaudeElicitor.from_config(elicit_cfg)
-        judge = ClaudeElicitor.from_config(elicit_cfg | {"effort": args.judge_effort})
+        generator = make_elicitor(elicit_cfg)
+        judge = make_elicitor(elicit_cfg | {"effort": args.judge_effort})
     store = sp.ResponseStore(
         generator,
         out / "responses",
@@ -608,10 +717,10 @@ def cmd_rounds_pilot(args: argparse.Namespace) -> int:
 
     generator = judge = None
     if not args.offline:
-        from markmanator.scoring.backends import ClaudeElicitor
+        from markmanator.scoring.backends import make_elicitor
 
-        generator = ClaudeElicitor.from_config(elicit_cfg)
-        judge = ClaudeElicitor.from_config(elicit_cfg | {"effort": args.judge_effort})
+        generator = make_elicitor(elicit_cfg)
+        judge = make_elicitor(elicit_cfg | {"effort": args.judge_effort})
     store = sp.ResponseStore(
         generator,
         responses,
@@ -1216,6 +1325,29 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dry-run", action="store_true", help="count requests only")
     p.add_argument("--offline", action="store_true", help="build tables from stored responses only")
     p.set_defaults(func=cmd_paraphrase_pilot)
+
+    p = sub.add_parser(
+        "backend-check",
+        help="ask Phase 2's prompts for one patent through the configured backend and "
+        "compare the answers with Phase 2 and its replicate (rebuild step 1)",
+    )
+    p.add_argument("--scoring", type=Path, default=Path("data/pilot/scoring"))
+    p.add_argument(
+        "--stability",
+        type=Path,
+        default=Path("data/pilot/stability"),
+        help="Phase 3 output, for the identical-prompt replicate",
+    )
+    p.add_argument("--raw", type=Path, default=Path("data/raw"), help="download cache")
+    p.add_argument("--out", type=Path, default=Path("data/pilot/backend_check"))
+    p.add_argument("--patent", action="append", help="repeatable; default: 7975241")
+    p.add_argument("--workers", type=int, default=5, help="concurrent requests")
+    p.add_argument(
+        "--verify", action="store_true", help="only check that the prompts match Phase 2's"
+    )
+    p.add_argument("--offline", action="store_true", help="compare stored responses only")
+    p.add_argument("--raw-bodies", type=Path, help="Claude Code backend: log raw requests here")
+    p.set_defaults(func=cmd_backend_check)
 
     p = sub.add_parser(
         "candidates-pilot",

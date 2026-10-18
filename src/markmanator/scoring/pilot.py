@@ -87,15 +87,21 @@ class ResponseStore:
             record = json.loads(path.read_text())
             with self._lock:
                 self.served += 1
-            return Elicited(data=record["data"], model=record["model"], usage=record.get("usage"))
+            return Elicited(
+                data=record["data"],
+                model=record["model"],
+                usage=record.get("usage"),
+                backend=record.get("backend", "api"),
+            )
         if self.offline or self.elicitor is None:
             raise MissingResponse(f"{task}: no stored response for request {path.stem}")
         result = self.elicitor.ask(prompt, schema)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
-        tmp.write_text(
-            json.dumps({"data": result.data, "model": result.model, "usage": result.usage})
-        )
+        record = {"data": result.data, "model": result.model, "usage": result.usage}
+        if result.backend != "api":  # records written before backends had names are API ones
+            record["backend"] = result.backend
+        tmp.write_text(json.dumps(record))
         tmp.replace(path)
         with self._lock:
             self.asked += 1

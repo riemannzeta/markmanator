@@ -1,0 +1,8 @@
+# Model requests through Claude Code on the Max plan's limits instead of the
+# API (rebuild plan, answer 7). Claude Code signs in with the token from
+# `claude setup-token`, stored in the environment as
+# MARKMANATOR_CLAUDE_CODE_OAUTH_TOKEN. `backend-check` tests whether this
+# backend answers as the API does before anything else runs on it.
+scoring:
+  elicitation:
+    backend: claude_code

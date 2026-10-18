@@ -33,6 +33,7 @@ The demo's term shows the point of the sweep. Ordinary meaning favors the broad 
 | Command | Reads | Writes |
 | --- | --- | --- |
 | `paraphrase-pilot [--paraphrases N] [--replicates N] [--dry-run] [--offline]` | `data/pilot/scoring/` plan and tables; grant XML | `data/pilot/stability/`: restatements and judges' votes, restated pairs, measurements (canonical, restated, and replicate runs), copies of the other tables, `run.json` |
+| `backend-check [--patent P ...] [--verify] [--offline] [--raw-bodies DIR]` | Phase 2's plan, measurements and stored responses; Phase 3's replicate; grant XML | `data/pilot/backend_check/`: the configured backend's responses and measurements, each response's total beside Phase 2's and the replicate's, the verdict in `run.json`. `--verify` only checks that every prompt matches Phase 2's word for word |
 | `candidates-pilot [--generators N] [--judges N] [--dry-run] [--offline]` | `data/pilot/` tables and extractions; grant XML | `data/pilot/candidates/`: candidates with clusters, judges' pair votes, coverage of each ruling, mismatch flags, the agents' spec-term reports, `run.json` |
 | `rounds-pilot [--ruled-only] [--limit N] [--generators N] [--reuse DIR] [--offline]` | as above, plus Phase 2's channel votes | `data/pilot/rounds/`: scored candidates, measurements, priors, passages (aggregate-ready), per-round sets and posteriors, coverage, synonymy and branch posteriors for mismatched terms, `run.json` |
 | `aggregate --data DIR [--regime R ...] [--check]` | candidates, priors, measurements, passages | `DIR/aggregate/`: posteriors, worst-case rivals and flip hyperplanes, win shares, `run.json`; `--check` recomputes and compares with the stored posteriors instead |
@@ -45,6 +46,8 @@ The demo's term shows the point of the sweep. Ordinary meaning favors the broad 
 
 `score-pilot` and `parse-pilot --elicit` read the Anthropic API key from `MARKMANATOR_ANTHROPIC_API_KEY`, falling back to `ANTHROPIC_API_KEY`; Claude Code cloud environments keep the latter for their own sign-in. A key that is not scoped to a workspace also needs the workspace ID in `MARKMANATOR_ANTHROPIC_WORKSPACE_ID`.
 
+With `--config configs/max_plan.yaml`, the commands that ask Claude go through Claude Code's headless mode on a Claude plan's usage limits instead of the API. Claude Code signs in with the token that `claude setup-token` prints, read from `MARKMANATOR_CLAUDE_CODE_OAUTH_TOKEN`, and runs with a clean environment so no API key reaches it. `backend-check` tests whether this backend answers as the API did before anything else runs on it.
+
 Every command accepts `--config overlay.yaml`, which overrides the packaged defaults; the resolved configuration's hash goes into each `run.json`. The packaged CourtListener limits are a free account's; `configs/courtlistener_tier2.yaml` raises them to the project's Tier 2 membership, so pass it to `find-pilot`, `parse-pilot`, and other commands that call CourtListener.
 
 ## Pipeline status
@@ -55,7 +58,7 @@ Every command accepts `--config overlay.yaml`, which overrides the packaged defa
 | 2. Segment | `segment/`, `ingest/grant.py` | Grant XML into paragraphs (with headings) and claims; channel tagging by agent vote |
 | 3. Generate candidates | `candidates/`, `validate/coverage.py` | Seeds, axis and neutral-judge generation, judge-vote merging, coverage of the court's construction; round-by-round scoring with the stopping rule (Phase 4) |
 | 4. Detect mismatch | `mismatch/` | Parallel spec terms from the generating agents, the 5:1 flag on short noun terms, synonymy judgments and branch scoring (Phase 4) |
-| 5. Score | `scoring/` | Elicitation backend (Claude, structured outputs, prompt caching) for priors and Bayes factors; pilot runner with a resumable response store (Phase 2); likelihood backend not built |
+| 5. Score | `scoring/` | Elicitation backend (Claude, structured outputs, prompt caching) for priors and Bayes factors, through the API or Claude Code; pilot runner with a resumable response store (Phase 2); likelihood backend dropped |
 | 6. Aggregate | `aggregate/` | Per-channel scores, regimes, normalization, λ sweep, exact determinacy |
 | 7. Diagnose | `diagnostics/` | Dispersion, paraphrase stability against a same-prompt replicate, loop coherence, channel disagreement, SNR (Phase 3); bifurcation in Phase 4 |
 | 8. Validate | — | Phase 5 |

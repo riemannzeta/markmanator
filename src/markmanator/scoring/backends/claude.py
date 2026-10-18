@@ -42,9 +42,12 @@ class Elicited:
     data: dict[str, Any]
     model: str  # the model that served the response
     usage: dict[str, int] | None = None  # token counts, when the backend reports them
+    backend: str = "api"  # "api", or "claude_code" for Claude Code on a plan's limits
 
 
 class ClaudeElicitor:
+    backend = "api"
+
     def __init__(
         self,
         model: str = "claude-opus-5-5",
