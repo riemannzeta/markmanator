@@ -15,7 +15,13 @@ key there would take precedence over the token, and the parent session's own
 credentials, settings and memory files belong out of the request.
 
 The prompt goes in as stream-json, so a prefix marked with `CACHE_MARK` keeps
-its cache breakpoint, as it does through the API.
+its cache breakpoint, as it does through the API. Claude Code caches its own
+blocks for an hour, and the API refuses a five-minute breakpoint before an
+hour-long one, so the prefix's breakpoint asks for an hour too.
+
+Each response reports how much of the plan's five-hour and weekly windows are
+used. Once either reaches `plan_ceiling`, or a request draws on extra usage,
+no further request is asked, so a run leaves the rest of the plan to its owner.
 """
 
 from __future__ import annotations
@@ -70,6 +76,8 @@ USAGE_FIELDS = [
 LIMIT_TEXT = re.compile(r"usage limit|hit your limit|limit reached|out of extra usage", re.I)
 # `apiKeySource` values that mean the request ran on the plan, not an API key.
 PLAN_SOURCES = {"none", "oauth"}
+# Claude Code marks its own system prompt for an hour's caching.
+CACHE_TTL = "1h"
 
 
 class UsageLimit(RuntimeError):
@@ -88,6 +96,7 @@ class ClaudeCodeElicitor:
         binary: str = "claude",
         timeout: float = 1800,
         raw_log: Path | None = None,
+        plan_ceiling: float = 0.5,
         run: Callable[..., Any] | None = None,
     ) -> None:
         if token is None:
@@ -105,6 +114,7 @@ class ClaudeCodeElicitor:
         self.binary = binary
         self.timeout = timeout
         self.raw_log = raw_log
+        self.plan_ceiling = plan_ceiling
         self.run = run or subprocess.run
         self.halted = ""
         self._lock = threading.Lock()
@@ -123,6 +133,7 @@ class ClaudeCodeElicitor:
             effort=cfg["effort"],
             max_tokens=cfg["max_tokens"],
             raw_log=Path(raw_log) if raw_log else None,
+            plan_ceiling=cfg.get("plan_ceiling", 0.5),
             run=run,
         )
 
@@ -168,7 +179,11 @@ class ClaudeCodeElicitor:
     def ask(self, prompt: str, schema: dict[str, Any]) -> Elicited:
         if self.halted:
             raise UsageLimit(self.halted)
-        message = {"type": "user", "message": {"role": "user", "content": content_blocks(prompt)}}
+        blocks = content_blocks(prompt)
+        for block in blocks:
+            if "cache_control" in block:
+                block["cache_control"] = block["cache_control"] | {"ttl": CACHE_TTL}
+        message = {"type": "user", "message": {"role": "user", "content": blocks}}
         # A fresh home per request: concurrent processes never share config files.
         with tempfile.TemporaryDirectory(prefix="markmanator-cc-") as home:
             proc = self.run(
@@ -196,6 +211,7 @@ class ClaudeCodeElicitor:
         for event in events:
             if event.get("type") == "rate_limit_event":
                 log.info("rate limit event: %s", json.dumps(event)[:500])
+                self._watch_plan(event.get("rate_limit_info") or {})
         errors = {e["error"] for e in events if e.get("type") == "assistant" and e.get("error")}
         if result.get("is_error") or result.get("subtype") != "success":
             self._fail(result, errors)
@@ -225,6 +241,20 @@ class ClaudeCodeElicitor:
         ):
             raise Incomplete(text)
         raise RuntimeError(f"claude -p failed: {text}")
+
+    def _watch_plan(self, info: dict[str, Any]) -> None:
+        """Stop asking once the plan is used up to the ceiling or spills into extra usage.
+
+        The request that reports it has already been paid for, so its answer
+        is kept; only later requests are refused.
+        """
+        if info.get("isUsingOverage"):
+            self._halt("plan limit: a request drew on extra usage")
+        for window, state in (info.get("unifiedWindows") or {}).items():
+            used = state.get("utilization")
+            if used is not None and used >= self.plan_ceiling:
+                ceiling = f"{self.plan_ceiling:.0%}"
+                self._halt(f"plan ceiling: {window} window {used:.0%} used (ceiling {ceiling})")
 
     def _halt(self, reason: str) -> None:
         with self._lock:

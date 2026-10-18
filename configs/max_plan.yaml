@@ -6,3 +6,7 @@
 scoring:
   elicitation:
     backend: claude_code
+    # Stop asking once the plan's five-hour or weekly window is this full, so
+    # at least half of each window stays with the plan's owner. A rerun
+    # resumes from stored responses after the window resets.
+    plan_ceiling: 0.5
