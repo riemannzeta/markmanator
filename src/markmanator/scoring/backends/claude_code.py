@@ -20,8 +20,12 @@ blocks for an hour, and the API refuses a five-minute breakpoint before an
 hour-long one, so the prefix's breakpoint asks for an hour too.
 
 Each response reports how much of the plan's five-hour and weekly windows are
-used. Once either reaches `plan_ceiling`, or a request draws on extra usage,
-no further request is asked, so a run leaves the rest of the plan to its owner.
+used. Once either reaches `plan_ceiling`, no further request is asked, so a
+run leaves the rest of the plan to its owner; a ceiling of 1 or more never
+stops a run. A request that draws on extra usage stops the run too, unless
+`overage_budget_usd` allows extra usage: then each such request's cost, as
+Claude Code reports it, is added to `overage_ledger`, a file that outlasts the
+run, and the run stops once the ledger reaches the budget.
 """
 
 from __future__ import annotations
@@ -97,6 +101,8 @@ class ClaudeCodeElicitor:
         timeout: float = 1800,
         raw_log: Path | None = None,
         plan_ceiling: float = 0.5,
+        overage_budget_usd: float = 0.0,
+        overage_ledger: Path | None = None,
         run: Callable[..., Any] | None = None,
     ) -> None:
         if token is None:
@@ -115,6 +121,10 @@ class ClaudeCodeElicitor:
         self.timeout = timeout
         self.raw_log = raw_log
         self.plan_ceiling = plan_ceiling
+        if overage_budget_usd > 0 and overage_ledger is None:
+            raise ValueError("an extra-usage budget needs an overage_ledger to keep its count")
+        self.overage_budget_usd = overage_budget_usd
+        self.overage_ledger = overage_ledger
         self.run = run or subprocess.run
         self.halted = ""
         self._lock = threading.Lock()
@@ -134,6 +144,8 @@ class ClaudeCodeElicitor:
             max_tokens=cfg["max_tokens"],
             raw_log=Path(raw_log) if raw_log else None,
             plan_ceiling=cfg.get("plan_ceiling", 0.5),
+            overage_budget_usd=cfg.get("overage_budget_usd", 0.0),
+            overage_ledger=Path(cfg["overage_ledger"]) if cfg.get("overage_ledger") else None,
             run=run,
         )
 
@@ -208,10 +220,15 @@ class ClaudeCodeElicitor:
         if result is None:
             tail = (proc.stderr or "")[-500:]
             raise RuntimeError(f"claude -p gave no result (exit {proc.returncode}): {tail}")
+        overage = False
         for event in events:
             if event.get("type") == "rate_limit_event":
                 log.info("rate limit event: %s", json.dumps(event)[:500])
-                self._watch_plan(event.get("rate_limit_info") or {})
+                info = event.get("rate_limit_info") or {}
+                overage = overage or bool(info.get("isUsingOverage"))
+                self._watch_plan(info)
+        if overage:
+            self._charge(float(result.get("total_cost_usd") or 0.0))
         errors = {e["error"] for e in events if e.get("type") == "assistant" and e.get("error")}
         if result.get("is_error") or result.get("subtype") != "success":
             self._fail(result, errors)
@@ -248,17 +265,39 @@ class ClaudeCodeElicitor:
         The request that reports it has already been paid for, so its answer
         is kept; only later requests are refused.
         """
-        if info.get("isUsingOverage"):
+        if info.get("isUsingOverage") and self.overage_budget_usd <= 0:
             self._halt("plan limit: a request drew on extra usage")
+        if self.plan_ceiling >= 1:
+            return
         for window, state in (info.get("unifiedWindows") or {}).items():
             used = state.get("utilization")
             if used is not None and used >= self.plan_ceiling:
                 ceiling = f"{self.plan_ceiling:.0%}"
                 self._halt(f"plan ceiling: {window} window {used:.0%} used (ceiling {ceiling})")
 
+    def _charge(self, cost: float) -> None:
+        """Add one extra-usage request's cost to the ledger; stop at the budget."""
+        if self.overage_ledger is None:
+            return
+        with self._lock:
+            self.overage_ledger.parent.mkdir(parents=True, exist_ok=True)
+            with self.overage_ledger.open("a") as f:
+                f.write(json.dumps({"cost_usd": cost}) + "\n")
+            spent = overage_spent(self.overage_ledger)
+        if spent >= self.overage_budget_usd:
+            budget = f"${self.overage_budget_usd:.2f}"
+            self._halt(f"extra-usage budget: ${spent:.2f} spent (budget {budget})")
+
     def _halt(self, reason: str) -> None:
         with self._lock:
             self.halted = self.halted or reason
+
+
+def overage_spent(ledger: Path) -> float:
+    """Dollars of extra usage the ledger records."""
+    if not ledger.exists():
+        return 0.0
+    return sum(json.loads(line)["cost_usd"] for line in ledger.read_text().splitlines() if line)
 
 
 def _served_model(result: dict[str, Any], requested: str) -> str:

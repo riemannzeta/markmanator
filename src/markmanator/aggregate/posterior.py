@@ -83,12 +83,17 @@ def build_evidence(
     channels: list[str],
     prior_source: str = "ordinary",
     prior_fallback: str | None = None,
+    examples: pd.DataFrame | None = None,
+    neutral: list[str] | None = None,
 ) -> TermEvidence:
-    """Assemble one term's prior and channel scores from the stored tables."""
+    """Assemble one term's prior and channel scores from the stored tables.
+
+    `examples` and `neutral` pass through to `channel_scores`.
+    """
     priors = priors[priors["term_id"] == term_id]
     measurements = measurements[measurements["term_id"] == term_id]
     log_prior, used = pooled_log_prior(priors, candidates, prior_source, prior_fallback)
-    scores = channel_scores(measurements, passages, candidates, channels)
+    scores = channel_scores(measurements, passages, candidates, channels, examples, neutral)
     return TermEvidence(
         term_id=term_id,
         candidates=list(candidates),

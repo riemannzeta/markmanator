@@ -43,8 +43,11 @@ def aggregate(
     sweep_cfg = config["sweep"]
     post_rows, rival_frames, share_frames, results = [], [], [], []
     candidates = tables["candidates"]
+    examples = tables.get("examples")
     for term_id, group in candidates.groupby("term_id", sort=True):
         cands = sorted(group["cand_id"])
+        # The standing "some other construction" takes its share from the prior alone.
+        neutral = sorted(group.loc[group["source"] == "other", "cand_id"])
         for name in regimes:
             regime = Regime.from_config(config, name)
             evidence = build_evidence(
@@ -56,6 +59,8 @@ def aggregate(
                 config.channels,
                 prior_source=regime.prior_source,
                 prior_fallback=regime.prior_fallback,
+                examples=examples,
+                neutral=neutral,
             )
             result = sweep(evidence, regime, samples=sweep_cfg["samples"], seed=sweep_cfg["seed"])
             results.append(result)

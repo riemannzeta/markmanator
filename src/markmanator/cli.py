@@ -19,7 +19,10 @@ INPUT_TABLES = ["candidates", "passages", "measurements", "priors", "channel_vot
 
 
 def _read_tables(data_dir: Path) -> dict[str, pd.DataFrame]:
-    return {name: tbl.read(name, data_dir) for name in INPUT_TABLES}
+    tables = {name: tbl.read(name, data_dir) for name in INPUT_TABLES}
+    if (data_dir / "examples.parquet").exists():  # rebuilt scoring (step 3) groups examples
+        tables["examples"] = pd.read_parquet(data_dir / "examples.parquet")
+    return tables
 
 
 def _manifest(config: Config, tables: dict[str, pd.DataFrame], command: str) -> dict:
@@ -508,6 +511,327 @@ def cmd_backend_check(args: argparse.Namespace) -> int:
         print(f"{len(result.failures)} request(s) failed; see {out / 'failures.parquet'}")
         return 1
     return 0 if manifest.get("verdict", {}).get("passed") else 1
+
+
+def cmd_prosecution_pilot(args: argparse.Namespace) -> int:
+    import logging
+
+    from markmanator.ingest.prosecution import wrapper_documents
+    from markmanator.ingest.uspto import USPTO
+    from markmanator.scoring import instrument as it
+    from markmanator.scoring import pilot as sp
+    from markmanator.scoring import prosecution as pr
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    config = load_config(args.config)
+    elicit_cfg = config["scoring"]["elicitation"]
+    backend = elicit_cfg.get("backend", "api")
+    plan = pd.read_parquet(args.scoring / "plan.parquet")
+    if args.patent:
+        plan = plan[plan["patent_no"].isin(args.patent)]
+    out = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    docs_path = out / "documents.parquet"
+    if args.offline and docs_path.exists():
+        docs = pd.read_parquet(docs_path)
+        docs = docs[docs["patent_no"].isin(plan["patent_no"])]
+    else:
+        uspto = USPTO(config, args.raw)
+        frames = [wrapper_documents(uspto, p) for p in sorted(plan["patent_no"].unique())]
+        docs = pd.concat([f for f in frames if not f.empty], ignore_index=True)
+        docs.to_parquet(docs_path, index=False)
+    print(
+        f"{len(docs)} file-wrapper papers, {int(docs['pages'].sum())} pages, for "
+        f"{docs['patent_no'].nunique()} of {plan['patent_no'].nunique()} patent(s)"
+    )
+    print(docs.groupby("code")["pages"].agg(["count", "sum"]).to_string())
+    if args.dry_run:
+        return 0
+
+    elicitor = None
+    if not args.offline:
+        if backend == "api" and not args.allow_api:
+            print("The configured backend is the API, which spends credit; pass --allow-api.")
+            return 2
+        from markmanator.scoring.backends import make_elicitor
+
+        elicitor = make_elicitor(elicit_cfg)
+        if args.max_requests is not None:
+            elicitor = it.Capped(elicitor, args.max_requests)
+    store = sp.ResponseStore(
+        elicitor,
+        out / "responses",
+        model=elicit_cfg["model"],
+        effort=elicit_cfg["effort"],
+        offline=args.offline,
+    )
+    reader = elicit_cfg["agents"][0]["agent_id"]
+    jobs = [
+        (
+            f"prosecution|{d.doc_id}",
+            lambda d=d: pr.elicit_excerpts(
+                store.view("prosecution", reader), d, plan[plan["patent_no"] == d.patent_no]
+            ),
+        )
+        for d in (row for _, row in docs.iterrows())
+    ]
+    results, failures = sp._run(jobs, args.workers)
+    excerpts = (
+        pd.concat(dict(sorted(results.items())).values(), ignore_index=True)
+        if results
+        else pd.DataFrame(columns=["doc_id", "text", "term_ids", "page"])
+    )
+    passages = pr.prosecution_passages(docs, excerpts)
+    excerpts.to_parquet(out / "excerpts.parquet", index=False)
+    passages.to_parquet(out / "passages.parquet", index=False)
+    usage = sp.usage_summary(out / "responses")
+    manifest = _manifest(config, {"measurements": pd.DataFrame()}, "prosecution-pilot") | {
+        "backend": backend,
+        "documents": len(docs),
+        "pages": int(docs["pages"].sum()),
+        "passages": len(passages),
+        "requests_asked": store.asked,
+        "requests_served_from_disk": store.served,
+        "failures": len(failures),
+        "usage": json.loads(usage.to_json()) if not usage.empty else {},
+    }
+    (out / "run.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(
+        f"{len(passages)} passages from {excerpts['doc_id'].nunique()} papers; "
+        f"asked {store.asked} new request(s), {store.served} served from disk."
+    )
+    if failures:
+        pd.DataFrame(failures).to_parquet(out / "failures.parquet", index=False)
+        print(f"{len(failures)} request(s) failed; see {out / 'failures.parquet'}")
+        return 1
+    return 0
+
+
+def cmd_ipr_pilot(args: argparse.Namespace) -> int:
+    import logging
+
+    from markmanator.ingest.ptab import ipr_documents
+    from markmanator.ingest.uspto import USPTO
+    from markmanator.scoring import instrument as it
+    from markmanator.scoring import pilot as sp
+    from markmanator.scoring import prosecution as pr
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    config = load_config(args.config)
+    elicit_cfg = config["scoring"]["elicitation"]
+    backend = elicit_cfg.get("backend", "api")
+    plan = pd.read_parquet(args.scoring / "plan.parquet")
+    if args.patent:
+        plan = plan[plan["patent_no"].isin(args.patent)]
+    # A paper filed on or after the patent's earliest construction order could
+    # quote the ruling, so only earlier papers are read.
+    cases = pd.read_parquet(args.cases)[["case_id", "order_date"]]
+    cutoff = (
+        plan[["case_id", "patent_no"]]
+        .drop_duplicates()
+        .merge(cases, on="case_id")
+        .groupby("patent_no")["order_date"]
+        .min()
+    )
+    out = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    docs_path = out / "documents.parquet"
+    if args.offline and docs_path.exists():
+        docs = pd.read_parquet(docs_path)
+        docs = docs[docs["patent_no"].isin(plan["patent_no"])]
+    else:
+        uspto = USPTO(config, args.raw)
+        frames = [
+            ipr_documents(uspto, p, before=cutoff.get(p))
+            for p in sorted(plan["patent_no"].unique())
+        ]
+        docs = pd.concat([f for f in frames if not f.empty], ignore_index=True)
+        docs.to_parquet(docs_path, index=False)
+    print(
+        f"{len(docs)} patent-owner IPR papers ({int(docs['scanned'].sum())} scanned), "
+        f"{int(docs['pages'].sum())} pages, from {docs['trial_number'].nunique()} trials on "
+        f"{docs['patent_no'].nunique()} of {plan['patent_no'].nunique()} patent(s)"
+    )
+    print(docs.groupby("kind")["pages"].agg(["count", "sum"]).to_string())
+    if args.dry_run:
+        return 0
+
+    elicitor = None
+    if not args.offline:
+        if backend == "api" and not args.allow_api:
+            print("The configured backend is the API, which spends credit; pass --allow-api.")
+            return 2
+        from markmanator.scoring.backends import make_elicitor
+
+        elicitor = make_elicitor(elicit_cfg)
+        if args.max_requests is not None:
+            elicitor = it.Capped(elicitor, args.max_requests)
+    store = sp.ResponseStore(
+        elicitor,
+        out / "responses",
+        model=elicit_cfg["model"],
+        effort=elicit_cfg["effort"],
+        offline=args.offline,
+    )
+    reader = elicit_cfg["agents"][0]["agent_id"]
+    jobs = [
+        (
+            f"ipr|{d.doc_id}",
+            lambda d=d: pr.elicit_ipr_excerpts(
+                store.view("ipr", reader), d, plan[plan["patent_no"] == d.patent_no]
+            ),
+        )
+        for d in (row for _, row in docs.iterrows())
+    ]
+    results, failures = sp._run(jobs, args.workers)
+    excerpts = (
+        pd.concat(dict(sorted(results.items())).values(), ignore_index=True)
+        if results
+        else pd.DataFrame(columns=["doc_id", "text", "term_ids", "page"])
+    )
+    passages = pr.ipr_passages(docs, excerpts)
+    excerpts.to_parquet(out / "excerpts.parquet", index=False)
+    passages.to_parquet(out / "passages.parquet", index=False)
+    usage = sp.usage_summary(out / "responses")
+    manifest = _manifest(config, {"measurements": pd.DataFrame()}, "ipr-pilot") | {
+        "backend": backend,
+        "documents": len(docs),
+        "pages": int(docs["pages"].sum()),
+        "passages": len(passages),
+        "requests_asked": store.asked,
+        "requests_served_from_disk": store.served,
+        "failures": len(failures),
+        "usage": json.loads(usage.to_json()) if not usage.empty else {},
+    }
+    (out / "run.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(
+        f"{len(passages)} passages from {excerpts['doc_id'].nunique()} papers; "
+        f"asked {store.asked} new request(s), {store.served} served from disk."
+    )
+    if failures:
+        pd.DataFrame(failures).to_parquet(out / "failures.parquet", index=False)
+        print(f"{len(failures)} request(s) failed; see {out / 'failures.parquet'}")
+        return 1
+    return 0
+
+
+def cmd_rebuild_pilot(args: argparse.Namespace) -> int:
+    import logging
+
+    from markmanator.scoring import instrument as it
+    from markmanator.scoring import pilot as sp
+    from markmanator.scoring import rebuild as rb
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    config = load_config(args.config)
+    if "rebuild" not in config.data:
+        print("Pass --config configs/rebuild.yaml: it sets the rebuild's agents and backend.")
+        return 2
+    elicit_cfg = config["scoring"]["elicitation"]
+    agents = elicit_cfg["agents"]
+    backend = elicit_cfg.get("backend", "api")
+    plan = pd.read_parquet(args.scoring / "plan.parquet")
+    if args.patent:
+        plan = plan[plan["patent_no"].isin(args.patent)]
+    if args.term:
+        plan = plan[plan["term_id"].isin(args.term)]
+    grants = args.raw / "uspto" / "grants"
+
+    def grant_path(patent_no: str) -> Path | None:
+        path = grants / f"{patent_no}.xml"
+        return path if path.exists() else None
+
+    prosecution = (
+        pd.concat([pd.read_parquet(p) for p in args.prosecution], ignore_index=True)
+        if args.prosecution
+        else None
+    )
+    roster = rb.rosters(
+        rb.patent_passages(plan, grant_path, prosecution), agents, config["rebuild"]
+    )
+    counts = {p: len(a) for p, a in roster.items()}
+    print(
+        f"{len(plan)} terms of {len(counts)} patent(s); "
+        f"{sum(n > config['rebuild']['agents_short'] for n in counts.values())} long patent(s)"
+    )
+    print("Requests:", rb.request_count(plan, counts))
+    if args.dry_run:
+        return 0
+
+    elicitor = None
+    if not args.offline:
+        if backend == "api" and not args.allow_api:
+            print("The configured backend is the API, which spends credit; pass --allow-api.")
+            return 2
+        from markmanator.scoring.backends import make_elicitor
+
+        elicitor = make_elicitor(elicit_cfg)
+        if args.max_requests is not None:
+            elicitor = it.Capped(elicitor, args.max_requests)
+    out = args.out
+    store = sp.ResponseStore(
+        elicitor,
+        args.responses or out / "responses",
+        model=elicit_cfg["model"],
+        effort=elicit_cfg["effort"],
+        offline=args.offline,
+    )
+    if args.reversed_priors:
+        priors, failures = rb.reversed_priors(
+            plan,
+            store,
+            agents,
+            config.data,
+            grant_path,
+            workers=args.workers,
+            prior_floor=elicit_cfg["prior_floor"],
+            prosecution=prosecution,
+        )
+        out.mkdir(parents=True, exist_ok=True)
+        if not priors.empty:
+            priors.to_parquet(out / "priors_reversed.parquet", index=False)
+        print(f"Asked {store.asked} new request(s); {store.served} served from disk.")
+        if not failures.empty:
+            failures.to_parquet(out / "failures_reversed.parquet", index=False)
+            print(f"{len(failures)} request(s) failed; see {out / 'failures_reversed.parquet'}")
+            return 1
+        return 0
+    result = rb.score(
+        plan,
+        store,
+        agents,
+        config.data,
+        grant_path,
+        workers=args.workers,
+        prior_floor=elicit_cfg["prior_floor"],
+        prosecution=prosecution,
+    )
+    out.mkdir(parents=True, exist_ok=True)
+    plan.to_parquet(out / "plan.parquet", index=False)
+    for name in ["candidates", "passages", "measurements", "priors", "channel_votes"]:
+        df = getattr(result, name)
+        if not df.empty:
+            tbl.write(df, name, out)
+    for name in ["features", "marks", "examples", "failures", "plain"]:
+        df = getattr(result, name)
+        if df is not None and not df.empty:
+            df.to_parquet(out / f"{name}.parquet", index=False)
+    usage = sp.usage_summary(store.root)
+    manifest = _manifest(config, {"measurements": result.measurements}, "rebuild-pilot") | {
+        "backend": backend,
+        "terms": len(plan),
+        "agents_by_patent": counts,
+        "requests_asked": store.asked,
+        "requests_served_from_disk": store.served,
+        "failures": len(result.failures),
+        "usage": json.loads(usage.to_json()) if not usage.empty else {},
+    }
+    (out / "run.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(f"Asked {store.asked} new request(s); {store.served} served from disk.")
+    if not result.failures.empty:
+        print(f"{len(result.failures)} request(s) failed; see {out / 'failures.parquet'}")
+        return 1
+    return 0
 
 
 def cmd_instrument_tests(args: argparse.Namespace) -> int:
@@ -1523,6 +1847,82 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--offline", action="store_true", help="read stored responses only")
     p.set_defaults(func=cmd_instrument_tests)
+
+    p = sub.add_parser(
+        "rebuild-pilot",
+        help="score the pilot's proposals with the rebuilt core (rebuild step 3)",
+    )
+    p.add_argument(
+        "--scoring", type=Path, default=Path("data/pilot/scoring"), help="Phase 2's plan"
+    )
+    p.add_argument("--raw", type=Path, default=Path("data/raw"), help="download cache")
+    p.add_argument("--out", type=Path, default=Path("data/pilot/rebuild"))
+    p.add_argument("--patent", action="append", help="repeatable; default: every planned patent")
+    p.add_argument("--term", action="append", help="repeatable; default: every planned term")
+    p.add_argument(
+        "--prosecution",
+        type=Path,
+        action="append",
+        help="repeatable; prosecution passages (prosecution-pilot's or ipr-pilot's "
+        "passages.parquet)",
+    )
+    p.add_argument("--workers", type=int, default=5, help="concurrent requests")
+    p.add_argument("--max-requests", type=int, help="ask at most this many new requests")
+    p.add_argument("--allow-api", action="store_true", help="let the API backend spend credit")
+    p.add_argument("--dry-run", action="store_true", help="count requests only")
+    p.add_argument("--offline", action="store_true", help="read stored responses only")
+    p.add_argument(
+        "--responses",
+        type=Path,
+        help="stored answers to read and add to (default: OUT/responses); another run's "
+        "folder lets requests it already asked be served from disk",
+    )
+    p.add_argument(
+        "--reversed-priors",
+        action="store_true",
+        help="step 4: only ask the priors again with each agent's candidates reversed",
+    )
+    p.set_defaults(func=cmd_rebuild_pilot)
+
+    p = sub.add_parser(
+        "prosecution-pilot",
+        help="read the planned patents' file wrappers for statements on disputed terms",
+    )
+    p.add_argument(
+        "--scoring", type=Path, default=Path("data/pilot/scoring"), help="Phase 2's plan"
+    )
+    p.add_argument("--raw", type=Path, default=Path("data/raw"), help="download cache")
+    p.add_argument("--out", type=Path, default=Path("data/pilot/prosecution"))
+    p.add_argument("--patent", action="append", help="repeatable; default: every planned patent")
+    p.add_argument("--workers", type=int, default=5, help="concurrent requests")
+    p.add_argument("--max-requests", type=int, help="ask at most this many new requests")
+    p.add_argument("--allow-api", action="store_true", help="let the API backend spend credit")
+    p.add_argument("--dry-run", action="store_true", help="list and download the papers only")
+    p.add_argument("--offline", action="store_true", help="read stored responses only")
+    p.set_defaults(func=cmd_prosecution_pilot)
+
+    p = sub.add_parser(
+        "ipr-pilot",
+        help="read the patent owner's IPR papers for statements on disputed terms",
+    )
+    p.add_argument(
+        "--scoring", type=Path, default=Path("data/pilot/scoring"), help="Phase 2's plan"
+    )
+    p.add_argument(
+        "--cases",
+        type=Path,
+        default=Path("data/pilot/cases.parquet"),
+        help="cases table; papers filed on or after a patent's first order are left out",
+    )
+    p.add_argument("--raw", type=Path, default=Path("data/raw"), help="download cache")
+    p.add_argument("--out", type=Path, default=Path("data/pilot/ipr"))
+    p.add_argument("--patent", action="append", help="repeatable; default: every planned patent")
+    p.add_argument("--workers", type=int, default=5, help="concurrent requests")
+    p.add_argument("--max-requests", type=int, help="ask at most this many new requests")
+    p.add_argument("--allow-api", action="store_true", help="let the API backend spend credit")
+    p.add_argument("--dry-run", action="store_true", help="list and download the papers only")
+    p.add_argument("--offline", action="store_true", help="read stored responses only")
+    p.set_defaults(func=cmd_ipr_pilot)
 
     p = sub.add_parser(
         "candidates-pilot",

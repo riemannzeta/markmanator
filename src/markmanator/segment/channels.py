@@ -46,9 +46,10 @@ def elicit_channels(
     agent: dict[str, Any],
     passages: pd.DataFrame,
     channels: dict[str, str],
+    template: str = "channel",
 ) -> pd.DataFrame:
     """One agent's channel votes, as rows of the channel_votes table."""
-    template, _ = prompts.load("channel")
+    template, _ = prompts.load(template)
     listing, ids = passage_listing(passages, agent["order_seed"])
     prompt = template.substitute(
         channels="\n".join(f"- {key}: {label}" for key, label in channels.items()),

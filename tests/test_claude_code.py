@@ -138,6 +138,35 @@ def test_extra_usage_halts():
     assert "extra usage" in el.halted
 
 
+def test_extra_usage_within_the_budget_goes_on_and_the_ledger_stops_it(tmp_path):
+    ledger = tmp_path / "overage.jsonl"
+    events = (INIT, rate_limit(five_hour=1.0, overage=True), result(total_cost_usd=0.6))
+    kw = {"plan_ceiling": 1.0, "overage_budget_usd": 1.0, "overage_ledger": ledger}
+    el, run = elicitor(*events, **kw)
+    el.ask("hi", {})
+    assert not el.halted  # a full window does not stop a run with a ceiling of 1
+    el.ask("again", {})
+    assert "extra-usage budget: $1.20" in el.halted
+    # The ledger outlasts the run: a new run with the same budget asks nothing more.
+    rerun, _ = elicitor(*events, **kw)
+    rerun.ask("hi", {})
+    assert "$1.80" in rerun.halted
+
+
+def test_plan_requests_leave_the_ledger_alone(tmp_path):
+    ledger = tmp_path / "overage.jsonl"
+    el, _ = elicitor(
+        INIT,
+        rate_limit(),
+        result(total_cost_usd=0.6),
+        plan_ceiling=1.0,
+        overage_budget_usd=1.0,
+        overage_ledger=ledger,
+    )
+    el.ask("hi", {})
+    assert not ledger.exists()
+
+
 def test_failed_sign_in_halts():
     failed = result(is_error=True, api_error_status=401, result="Failed to authenticate.")
     el, run = elicitor(INIT, {"type": "assistant", "error": "authentication_failed"}, failed)
