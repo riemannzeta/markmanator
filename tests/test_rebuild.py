@@ -232,3 +232,28 @@ def test_plain_meaning_gets_content_and_priors_keep_the_parties_words(grant_file
     assert all("Descriptions of examples" in p for p in bf)
     priors = [p for p in seen if "Candidate constructions" in p]
     assert priors and not any("plain meaning says" in p for p in priors)
+
+
+def test_holistic_forecast_reads_the_passages_and_lists_three_options(grant_file, tmp_path):  # noqa: F811
+    config = load_config("configs/rebuild.yaml")
+    cases, terms, candidates = _tables()
+    plan, _ = sp.plan_terms(terms, candidates, cases, lambda n: grant_file)
+    agents = config["scoring"]["elicitation"]["agents"]
+    seen = []
+
+    class Watching(FakeElicitor):
+        def ask(self, prompt, schema):
+            seen.append(prompt)
+            return super().ask(prompt, schema)
+
+    store = sp.ResponseStore(Watching(), tmp_path / "responses")
+    forecasts, failures = rb.holistic(plan, store, agents, config.data, lambda n: grant_file)
+    assert failures.empty
+    n_agents = config["rebuild"]["agents_short"]
+    assert len(seen) == len(plan) * n_agents
+    assert forecasts.groupby(["term_id", "agent_id"]).size().eq(3).all()
+    # Each forecast is a distribution over the two proposals and "some other construction".
+    total = forecasts.assign(p=np.exp(forecasts["log_p"])).groupby(["term_id", "agent_id"]).p.sum()
+    assert np.allclose(total, 1.0)
+    assert all(rb.OTHER_TEXT in p and "[" in p.split("<<<cache>>>")[0] for p in seen)
+    assert forecasts["prompt_id"].str.startswith("holistic@").all()

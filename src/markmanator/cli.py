@@ -796,6 +796,26 @@ def cmd_rebuild_pilot(args: argparse.Namespace) -> int:
             print(f"{len(failures)} request(s) failed; see {out / 'failures_reversed.parquet'}")
             return 1
         return 0
+    if args.holistic:
+        forecasts, failures = rb.holistic(
+            plan,
+            store,
+            agents,
+            config.data,
+            grant_path,
+            workers=args.workers,
+            prior_floor=elicit_cfg["prior_floor"],
+            prosecution=prosecution,
+        )
+        out.mkdir(parents=True, exist_ok=True)
+        if not forecasts.empty:
+            forecasts.to_parquet(out / "holistic.parquet", index=False)
+        print(f"Asked {store.asked} new request(s); {store.served} served from disk.")
+        if not failures.empty:
+            failures.to_parquet(out / "holistic_failures.parquet", index=False)
+            print(f"{len(failures)} request(s) failed; see {out / 'holistic_failures.parquet'}")
+            return 1
+        return 0
     result = rb.score(
         plan,
         store,
@@ -1881,6 +1901,11 @@ def main(argv: list[str] | None = None) -> int:
         "--reversed-priors",
         action="store_true",
         help="step 4: only ask the priors again with each agent's candidates reversed",
+    )
+    p.add_argument(
+        "--holistic",
+        action="store_true",
+        help="only ask each agent, after reading the whole patent, which option the court adopts",
     )
     p.set_defaults(func=cmd_rebuild_pilot)
 

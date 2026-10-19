@@ -72,3 +72,19 @@ The fix changed 6 of 141 Phillips picks and gained 2, within one standard error.
 - The feature-list content was too weak to test the hypothesis: agents read "the plain side says: no limitation" as no content at all. A hand reading of the terms where the evidence and the court disagree would show this.
 - Label noise hides real skill. The extractor and judges agree on 53 of 70 terms, and evidence alone stays at chance under both labels.
 - The pilot is too small. 70 terms give a standard error of about 4 picks; a scorer at 60% would show 42 right picks, and the evidence shows 33.
+
+## The holistic test
+
+`rebuild-pilot --holistic` asks each of five agents, after it reads every passage the Bayes factor requests show, for the probability that the court adopts each proposal or "some other construction" (`prompts/holistic.md`). On the pilot (141 terms, 705 requests; 4 answers named one option and were dropped):
+
+| Right picks between the proposals | Extractor (70) | Judges (56) |
+|---|---|---|
+| Holistic, whole patent | 41 | 33 |
+| Prior, claim alone | 41 | 33 |
+| Always the plain-meaning side (else plaintiff) | 41 | 32 |
+| Always the plaintiff | 38 | 30 |
+| Rebuild, Phillips (plain meaning with content) | 37 | 33 |
+
+The holistic agents and the prior pick the same side on 62 of the 70 terms, and each is right on 4 of the 8 others. Both choose plain meaning on most plain-meaning terms (44 and 47 of 50). Their mean log score for the court's side, between the two proposals, is −0.731 and −0.687, against −0.693 for a coin.
+
+Reading the whole patent adds nothing to reading the claim, and no forecaster beats the rule "pick plain meaning" on the pilot. Read by hand, the terms on which the passages contradicted the court most show agents reading each passage in the right direction. The courts followed earlier constructions, demanded a clear disavowal before narrowing, and read one background sentence differently for different terms. One explanation is selection (Priest and Klein): terms reach a ruling when the public evidence leaves them close. The pilot's 70 terms cannot tell a 60% forecaster from 50% with confidence; the held-out cases can.

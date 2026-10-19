@@ -23,6 +23,8 @@ table is built, as in Phase 2, so a run resumes and rebuilds offline.
 from __future__ import annotations
 
 import logging
+import math
+import random
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,7 +32,10 @@ from typing import Any
 
 import pandas as pd
 
+from markmanator import prompts
 from markmanator.ingest.grant import grant_passages, parse_grant
+from markmanator.scoring.backends import Elicitor
+from markmanator.scoring.bayes_factor import passage_listing
 from markmanator.scoring.features import (
     elicit_features,
     elicit_marked_bayes_factors,
@@ -40,7 +45,7 @@ from markmanator.scoring.features import (
     plain_text,
 )
 from markmanator.scoring.pilot import PRIOR_SOURCES, ResponseStore, _complete, _run
-from markmanator.scoring.prior import elicit_prior
+from markmanator.scoring.prior import elicit_prior, prior_schema
 from markmanator.segment.channels import apply_votes, elicit_channels
 
 log = logging.getLogger(__name__)
@@ -260,6 +265,100 @@ def reversed_priors(
     priors = dict(sorted(results.items())).values()
     return (
         pd.concat(priors, ignore_index=True) if results else pd.DataFrame(),
+        pd.DataFrame(failures),
+    )
+
+
+def elicit_holistic(
+    elicitor: Elicitor,
+    agent: dict[str, Any],
+    term: Any,
+    passages: pd.DataFrame,
+    floor: float = 1e-4,
+) -> pd.DataFrame:
+    """One agent's forecast of which option the court adopts, after reading every passage.
+
+    The options are the two proposals and "some other construction", listed in
+    the agent's seeded order; the passages are the ones every Bayes factor
+    request shows. Probabilities below `floor` are raised to it, as for priors.
+    """
+    template, prompt_id = prompts.load("holistic")
+    cands = [
+        (term.cand_a, term.text_a),
+        (term.cand_b, term.text_b),
+        (other_id(term.term_id), OTHER_TEXT),
+    ]
+    random.Random(agent["order_seed"]).shuffle(cands)
+    listing, _ = passage_listing(passages, agent["order_seed"])
+    prompt = template.substitute(
+        passages=listing,
+        term_text=term.term,
+        claim_text=term.claim_text,
+        candidates="\n".join(f"- [{cid}] {text}" for cid, text in cands),
+    )
+    ids = sorted(cid for cid, _ in cands)
+    result = elicitor.ask(prompt, prior_schema(ids))
+    probs = {a["cand_id"]: float(a["probability"]) for a in result.data["assessments"]}
+    missing = set(ids) - set(probs)
+    if missing:
+        raise ValueError(f"agent {agent['agent_id']} gave no probability for {sorted(missing)}")
+    raised = {cid: max(probs[cid], floor) for cid in ids}
+    total = sum(raised.values())
+    return pd.DataFrame(
+        {
+            "term_id": term.term_id,
+            "cand_id": ids,
+            "agent_id": agent["agent_id"],
+            "log_p": [math.log(raised[cid] / total) for cid in ids],
+            "model": result.model,
+            "prompt_id": prompt_id,
+        }
+    )
+
+
+def holistic(
+    plan: pd.DataFrame,
+    store: ResponseStore,
+    agents: list[dict[str, Any]],
+    config: dict[str, Any],
+    grant_path: Callable[[str], Path | None],
+    workers: int = 8,
+    prior_floor: float = 1e-4,
+    prosecution: pd.DataFrame | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The holistic forecast: the first `agents_short` agents read the whole patent.
+
+    It tests whether reading the patent as a whole predicts the court where
+    the sum of passage Bayes factors did not. Each agent's terms on a patent
+    are asked in order, so the passages stay cached. Returns the forecasts
+    and the failures.
+    """
+    passages_by_patent = patent_passages(plan, grant_path, prosecution)
+    chosen = agents[: config["rebuild"]["agents_short"]]
+
+    def queue(patent: str, agent: dict[str, Any]) -> tuple[list, list]:
+        out, failed = [], []
+        for t in plan[plan["patent_no"] == patent].itertuples():
+            try:
+                view = store.view("holistic", agent["agent_id"])
+                out.append(elicit_holistic(view, agent, t, passages_by_patent[patent], prior_floor))
+            except Exception as exc:  # one request's failure leaves the queue running
+                label = f"holistic|{agent['agent_id']}|{t.term_id}"
+                failed.append({"job": label, "error": f"{type(exc).__name__}: {exc}"})
+                log.warning("%s failed: %s", label, exc)
+        return out, failed
+
+    jobs = [
+        (f"holistic|{agent['agent_id']}|{patent}", lambda p=patent, a=agent: queue(p, a))
+        for patent in passages_by_patent
+        for agent in chosen
+    ]
+    results, failures = _run(jobs, workers)
+    results = dict(sorted(results.items()))
+    rows = [df for v in results.values() for df in v[0]]
+    failures += [f for v in results.values() for f in v[1]]
+    return (
+        pd.concat(rows, ignore_index=True) if rows else pd.DataFrame(),
         pd.DataFrame(failures),
     )
 
