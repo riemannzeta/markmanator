@@ -225,9 +225,10 @@ def test_plain_meaning_gets_content_and_priors_keep_the_parties_words(grant_file
     store = sp.ResponseStore(Plain(), tmp_path / "responses")
     agents = config["scoring"]["elicitation"]["agents"]
     r = rb.score(plan, store, agents, config.data, lambda n: grant_file)
-    assert r.plain["meaning"].tolist() == ["a fastener of any kind"]
+    assert r.plain["meaning"].tolist() == ["on the disputed features, threaded: required"]
+    assert not any("plain and ordinary meaning, as a person" in p for p in seen)  # no request
     bf = [p for p in seen if "Drafter A" in p]
-    assert bf and all("takes the term to mean: a fastener of any kind" in p for p in bf)
+    assert bf and all("plain meaning says: on the disputed features, threaded" in p for p in bf)
     assert all("Descriptions of examples" in p for p in bf)
     priors = [p for p in seen if "Candidate constructions" in p]
-    assert priors and not any("a fastener of any kind" in p for p in priors)
+    assert priors and not any("plain meaning says" in p for p in priors)

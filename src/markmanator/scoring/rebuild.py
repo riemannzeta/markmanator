@@ -128,13 +128,20 @@ def plain_meanings(
 ) -> tuple[pd.DataFrame, dict[str, tuple[str, str]], list[dict[str, str]]]:
     """With `rebuild.plain_content`, give each plain-meaning proposal its content.
 
-    Applies where exactly one proposal asks for plain meaning. Returns the
+    Applies where exactly one proposal asks for plain meaning. "features"
+    states the content as a court that adopts plain meaning in a dispute
+    does (O2 Micro, Fed. Cir. 2008; Summit 6 v. Samsung, 2015): what the
+    proposal says on each disputed feature, from the feature list, with no
+    request. "claim" asks one agent what the claim alone means. Returns the
     plain-meaning table, each changed term's (text_a, text_b) for the Bayes
     factor requests, and the failures. Priors keep the parties' own words.
     """
     empty = pd.DataFrame(columns=["term_id", "meaning", "feature_marks", "model", "prompt_id"])
-    if not config["rebuild"].get("plain_content"):
+    mode = config["rebuild"].get("plain_content")
+    if not mode:
         return empty, {}, []
+    if mode == "features":
+        return _plain_from_features(plan, features)
     jobs = []
     for t in plan.itertuples():
         a, b = is_plain(t.text_a), is_plain(t.text_b)
@@ -162,6 +169,38 @@ def plain_meanings(
         else:
             texts[t.term_id] = (t.text_a, plain_text(t.text_b, m))
     return plain, texts, failures
+
+
+def _plain_from_features(
+    plan: pd.DataFrame, features: pd.DataFrame
+) -> tuple[pd.DataFrame, dict[str, tuple[str, str]], list[dict[str, str]]]:
+    rows, texts = [], {}
+    for t in plan.itertuples():
+        a, b = is_plain(t.text_a), is_plain(t.text_b)
+        fs = features[features["term_id"] == t.term_id]
+        if a == b or fs.empty:
+            continue
+        says = fs["a_says"] if a else fs["b_says"]
+        meaning = "on the disputed features, " + "; ".join(
+            f"{f}: {s}" for f, s in zip(fs["feature"], says, strict=True)
+        )
+        rows.append(
+            {
+                "term_id": t.term_id,
+                "meaning": meaning,
+                "feature_marks": "",
+                "model": "",
+                "prompt_id": "features",
+            }
+        )
+        if a:
+            texts[t.term_id] = (plain_text(t.text_a, meaning), t.text_b)
+        else:
+            texts[t.term_id] = (t.text_a, plain_text(t.text_b, meaning))
+    plain = pd.DataFrame(
+        rows, columns=["term_id", "meaning", "feature_marks", "model", "prompt_id"]
+    )
+    return plain, texts, []
 
 
 def prior_jobs(

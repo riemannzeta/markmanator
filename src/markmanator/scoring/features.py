@@ -163,11 +163,8 @@ def elicit_plain_meaning(
 
 
 def plain_text(proposal: str, meaning: str) -> str:
-    """A plain-meaning proposal with the content a skilled reader gives it."""
-    return (
-        f"{proposal.rstrip()} Read from the claim alone, a person of ordinary skill "
-        f"takes the term to mean: {meaning}"
-    )
+    """A plain-meaning proposal with the content it carries in this dispute."""
+    return f"{proposal.rstrip()} In this dispute, plain meaning says: {meaning}"
 
 
 def feature_listing(features: pd.DataFrame, flip: bool) -> str:

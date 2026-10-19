@@ -1,9 +1,12 @@
 # The rebuild with plain-meaning proposals given content (2026-10-19). The
 # pilot rescore found the passages favoring whichever proposal names the
 # disputed feature, and 51 of 70 ruled terms pit plain meaning against a
-# specific construction. Here one agent states what plain meaning covers,
-# from the claim alone, and the Bayes factor prompt says how a broader
-# construction's drafter would describe examples. Otherwise as rebuild.yaml.
+# specific construction. Here each plain-meaning proposal carries what it
+# says on each disputed feature (from the feature list), as a court adopting
+# plain meaning in a dispute states it (O2 Micro), and the Bayes factor
+# prompt says how a broader construction's drafter would describe examples.
+# `plain_content: claim` instead asks one agent what the claim alone means.
+# Otherwise as rebuild.yaml.
 # The rebuilt scoring core (rebuild plan, step 3), on the Max plan's limits.
 # Pass to `markmanator rebuild-pilot`; also carries configs/max_plan.yaml's
 # backend, since the CLI takes one overlay.
@@ -35,5 +38,5 @@ scoring:
 rebuild:
   long_patent_tokens: 40000
   agents_short: 5
-  plain_content: true
+  plain_content: features
   bayes_factor_template: bayes_factor_marks_v2
