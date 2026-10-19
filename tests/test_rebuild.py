@@ -200,3 +200,34 @@ def test_reversed_priors_list_each_agents_candidates_backwards(grant_file, tmp_p
     priors_asked = [p for p in seen[:n_forward] if listed(p)]
     reversed_asked = seen[n_forward:]
     assert sorted(map(listed, reversed_asked)) == sorted(listed(p)[::-1] for p in priors_asked)
+
+
+def test_plain_meaning_gets_content_and_priors_keep_the_parties_words(grant_file, tmp_path):  # noqa: F811
+    config = load_config("configs/rebuild_plain.yaml")
+    cases, terms, candidates = _tables()
+    plan, _ = sp.plan_terms(terms, candidates, cases, lambda n: grant_file)
+    plan = plan.assign(text_a="No construction necessary; plain and ordinary meaning.")
+    seen = []
+
+    class Plain(FakeElicitor):
+        def ask(self, prompt, schema):
+            seen.append(prompt)
+            if "meaning" in schema["properties"]:
+                data = {"meaning": "a fastener of any kind", "features": []}
+                return Elicited(data, self.model, {"output_tokens": 5})
+            return super().ask(
+                prompt.replace(
+                    "Construction A: No construction", "Construction A: a threaded screw"
+                ),
+                schema,
+            )
+
+    store = sp.ResponseStore(Plain(), tmp_path / "responses")
+    agents = config["scoring"]["elicitation"]["agents"]
+    r = rb.score(plan, store, agents, config.data, lambda n: grant_file)
+    assert r.plain["meaning"].tolist() == ["a fastener of any kind"]
+    bf = [p for p in seen if "Drafter A" in p]
+    assert bf and all("takes the term to mean: a fastener of any kind" in p for p in bf)
+    assert all("Descriptions of examples" in p for p in bf)
+    priors = [p for p in seen if "Candidate constructions" in p]
+    assert priors and not any("a fastener of any kind" in p for p in priors)

@@ -34,7 +34,10 @@ from markmanator.ingest.grant import grant_passages, parse_grant
 from markmanator.scoring.features import (
     elicit_features,
     elicit_marked_bayes_factors,
+    elicit_plain_meaning,
     example_keys,
+    is_plain,
+    plain_text,
 )
 from markmanator.scoring.pilot import PRIOR_SOURCES, ResponseStore, _complete, _run
 from markmanator.scoring.prior import elicit_prior
@@ -115,6 +118,52 @@ def request_count(
     }
 
 
+def plain_meanings(
+    plan: pd.DataFrame,
+    features: pd.DataFrame,
+    store: ResponseStore,
+    agent_id: str,
+    config: dict[str, Any],
+    workers: int,
+) -> tuple[pd.DataFrame, dict[str, tuple[str, str]], list[dict[str, str]]]:
+    """With `rebuild.plain_content`, give each plain-meaning proposal its content.
+
+    Applies where exactly one proposal asks for plain meaning. Returns the
+    plain-meaning table, each changed term's (text_a, text_b) for the Bayes
+    factor requests, and the failures. Priors keep the parties' own words.
+    """
+    empty = pd.DataFrame(columns=["term_id", "meaning", "feature_marks", "model", "prompt_id"])
+    if not config["rebuild"].get("plain_content"):
+        return empty, {}, []
+    jobs = []
+    for t in plan.itertuples():
+        a, b = is_plain(t.text_a), is_plain(t.text_b)
+        if a == b or t.term_id not in set(features["term_id"]):
+            continue
+        other = t.text_b if a else t.text_a
+        fs = features[features["term_id"] == t.term_id]
+
+        def job(t=t, other=other, fs=fs):
+            return elicit_plain_meaning(
+                store.view("plain_meaning", agent_id), t.term_id, t.claim_text, t.term, other, fs
+            )
+
+        jobs.append((f"plain|{t.term_id}", job))
+    results, failures = _run(jobs, workers)
+    if not results:
+        return empty, {}, failures
+    plain = pd.concat(dict(sorted(results.items())).values(), ignore_index=True)
+    meaning = plain.set_index("term_id")["meaning"]
+    texts = {}
+    for t in plan[plan["term_id"].isin(meaning.index)].itertuples():
+        m = meaning[t.term_id]
+        if is_plain(t.text_a):
+            texts[t.term_id] = (plain_text(t.text_a, m), t.text_b)
+        else:
+            texts[t.term_id] = (t.text_a, plain_text(t.text_b, m))
+    return plain, texts, failures
+
+
 def prior_jobs(
     plan: pd.DataFrame,
     roster: dict[str, list[dict[str, Any]]],
@@ -187,6 +236,7 @@ class RebuildResult:
     marks: pd.DataFrame
     examples: pd.DataFrame
     failures: pd.DataFrame
+    plain: pd.DataFrame | None = None
 
 
 def score(
@@ -227,6 +277,12 @@ def score(
         else pd.DataFrame(columns=["term_id", "feature_id"])
     )
 
+    plain, texts, plain_failures = plain_meanings(
+        plan, features, store, feature_agent, config, workers
+    )
+    failures += plain_failures
+    bf_template = config["rebuild"].get("bayes_factor_template", "bayes_factor_marks")
+
     jobs = prior_jobs(plan, roster, store, prior_floor)
 
     # Bayes factors: one queue per (patent, agent), in order, so every request
@@ -237,6 +293,7 @@ def score(
             if t.term_id not in set(features["term_id"]):
                 continue  # its feature request failed and is reported
             fs = features[features["term_id"] == t.term_id]
+            text_a, text_b = texts.get(t.term_id, (t.text_a, t.text_b))
             for flip in ORDERS:
                 try:
                     m, k = elicit_marked_bayes_factors(
@@ -245,11 +302,12 @@ def score(
                         t.term_id,
                         t.claim_text,
                         t.term,
-                        (t.cand_a, t.text_a),
-                        (t.cand_b, t.text_b),
+                        (t.cand_a, text_a),
+                        (t.cand_b, text_b),
                         passages_by_patent[patent],
                         fs,
                         flip,
+                        template_name=bf_template,
                     )
                     out.append(m)
                     marks.append(k)
@@ -330,4 +388,5 @@ def score(
         marks=marks,
         examples=example_keys(marks, features),
         failures=pd.DataFrame(failures + vote_failures),
+        plain=plain,
     )

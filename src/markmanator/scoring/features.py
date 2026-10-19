@@ -13,6 +13,7 @@ evidence.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 import pandas as pd
@@ -35,6 +36,20 @@ MAX_FEATURES = 6
 # Where agents split evenly on a mark, the passage is taken to say nothing:
 # merging two passages wrongly costs less than splitting one example in two.
 TIE_MARK = "silent"
+
+
+# A proposal that asks for the term's plain and ordinary meaning, which often
+# states no content a passage could match.
+PLAIN = re.compile(
+    r"plain(?: and|,)? ordinary meaning|ordinary meaning|no construction (?:is )?"
+    r"(?:necessary|needed|required)",
+    re.I,
+)
+PLAIN_MARKS = ["requires", "excludes", "leaves open"]
+
+
+def is_plain(text: str) -> bool:
+    return bool(PLAIN.search(text or ""))
 
 
 def features_schema() -> dict[str, Any]:
@@ -87,6 +102,71 @@ def elicit_features(
             "model": result.model,
             "prompt_id": prompt_id,
         }
+    )
+
+
+def plain_schema(feature_ids: list[str]) -> dict[str, Any]:
+    mark = {
+        "type": "object",
+        "properties": {
+            "feature_id": {"type": "string", "enum": feature_ids},
+            "plain_meaning": {"type": "string", "enum": PLAIN_MARKS},
+        },
+        "required": ["feature_id", "plain_meaning"],
+        "additionalProperties": False,
+    }
+    return {
+        "type": "object",
+        "properties": {
+            "meaning": {"type": "string"},
+            "features": {"type": "array", "items": mark},
+        },
+        "required": ["meaning", "features"],
+        "additionalProperties": False,
+    }
+
+
+def elicit_plain_meaning(
+    elicitor: Elicitor,
+    term_id: str,
+    claim_text: str,
+    term_text: str,
+    other_text: str,
+    features: pd.DataFrame,
+) -> pd.DataFrame:
+    """What the term covers under its plain meaning, from the claim alone: one row.
+
+    The text replaces nothing; `plain_text` appends it to the plain-meaning
+    proposal, so the Bayes factor request has content to compare passages with.
+    """
+    template, prompt_id = prompts.load("plain_meaning")
+    listing = "\n".join(f"- {f.feature_id}: {f.feature}" for f in features.itertuples())
+    prompt = template.substitute(
+        claim_text=claim_text,
+        term_text=term_text,
+        other_text=other_text,
+        features=listing or "- (none listed)",
+    )
+    result = elicitor.ask(prompt, plain_schema(list(features["feature_id"])))
+    marks = {m["feature_id"]: m["plain_meaning"] for m in result.data["features"]}
+    return pd.DataFrame(
+        [
+            {
+                "term_id": term_id,
+                "meaning": " ".join(result.data["meaning"].split()),
+                "feature_marks": "|".join(f"{k}={v}" for k, v in sorted(marks.items())),
+                "model": result.model,
+                "prompt_id": prompt_id,
+            }
+        ]
+    )
+
+
+def plain_text(proposal: str, meaning: str) -> str:
+    """A plain-meaning proposal with the content a skilled reader gives it."""
+    return (
+        f"{proposal.rstrip()} Read from the claim alone, a person of ordinary skill "
+        f"takes the term to mean: {meaning}"
     )
 
 
@@ -147,6 +227,7 @@ def elicit_marked_bayes_factors(
     passages: pd.DataFrame,
     features: pd.DataFrame,
     flip: bool,
+    template_name: str = "bayes_factor_marks",
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """One agent's log B for every passage in one pair order, and its marks.
 
@@ -155,7 +236,7 @@ def elicit_marked_bayes_factors(
     (step 2). The order joins the prompt id ("/ab" or "/ba"), so the two
     orders' measurements are separate rows.
     """
-    template, prompt_id = prompts.load("bayes_factor_marks")
+    template, prompt_id = prompts.load(template_name)
     variant = agent.get("prompt_variant", "plain")
     first, second = (cand_b, cand_a) if flip else (cand_a, cand_b)
     listing, ids = passage_listing(passages, agent["order_seed"])

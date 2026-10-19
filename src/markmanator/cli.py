@@ -812,9 +812,9 @@ def cmd_rebuild_pilot(args: argparse.Namespace) -> int:
         df = getattr(result, name)
         if not df.empty:
             tbl.write(df, name, out)
-    for name in ["features", "marks", "examples", "failures"]:
+    for name in ["features", "marks", "examples", "failures", "plain"]:
         df = getattr(result, name)
-        if not df.empty:
+        if df is not None and not df.empty:
             df.to_parquet(out / f"{name}.parquet", index=False)
     usage = sp.usage_summary(store.root)
     manifest = _manifest(config, {"measurements": result.measurements}, "rebuild-pilot") | {
