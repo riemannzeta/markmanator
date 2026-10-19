@@ -52,15 +52,20 @@ def elicit_prior(
     candidates: pd.DataFrame,
     source: str = "ordinary",
     floor: float = 1e-4,
+    reverse: bool = False,
 ) -> pd.DataFrame:
     """One agent's prior over the candidates, as rows of the priors table.
 
     Probabilities below `floor` are raised to it before renormalizing: a zero
-    prior would let no evidence revive a construction.
+    prior would let no evidence revive a construction. `reverse` lists the
+    agent's candidates in the opposite order (rebuild step 4 checks that the
+    order does not move the prior); its rows' prompt id ends in "/reversed".
     """
     template, prompt_id = prompts.load(PRIOR_TEMPLATES[source])
     cands = candidates[["cand_id", "text"]].to_records(index=False).tolist()
     random.Random(agent["order_seed"]).shuffle(cands)
+    if reverse:
+        cands.reverse()
     listing = "\n".join(f"- [{cid}] {text}" for cid, text in cands)
     prompt = template.substitute(claim_text=claim_text, term_text=term_text, candidates=listing)
     ids = sorted(cid for cid, _ in cands)
@@ -80,6 +85,6 @@ def elicit_prior(
             "log_prior": [math.log(p / total) for p in raised.values()],
             "prior_source": source,
             "model": result.model,
-            "prompt_id": prompt_id,
+            "prompt_id": f"{prompt_id}/reversed" if reverse else prompt_id,
         }
     )

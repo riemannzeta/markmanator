@@ -666,6 +666,25 @@ def cmd_rebuild_pilot(args: argparse.Namespace) -> int:
         effort=elicit_cfg["effort"],
         offline=args.offline,
     )
+    if args.reversed_priors:
+        priors, failures = rb.reversed_priors(
+            plan,
+            store,
+            agents,
+            config.data,
+            grant_path,
+            workers=args.workers,
+            prior_floor=elicit_cfg["prior_floor"],
+        )
+        out.mkdir(parents=True, exist_ok=True)
+        if not priors.empty:
+            priors.to_parquet(out / "priors_reversed.parquet", index=False)
+        print(f"Asked {store.asked} new request(s); {store.served} served from disk.")
+        if not failures.empty:
+            failures.to_parquet(out / "failures_reversed.parquet", index=False)
+            print(f"{len(failures)} request(s) failed; see {out / 'failures_reversed.parquet'}")
+            return 1
+        return 0
     prosecution = pd.read_parquet(args.prosecution) if args.prosecution else None
     result = rb.score(
         plan,
@@ -1740,6 +1759,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--allow-api", action="store_true", help="let the API backend spend credit")
     p.add_argument("--dry-run", action="store_true", help="count requests only")
     p.add_argument("--offline", action="store_true", help="read stored responses only")
+    p.add_argument(
+        "--reversed-priors",
+        action="store_true",
+        help="step 4: only ask the priors again with each agent's candidates reversed",
+    )
     p.set_defaults(func=cmd_rebuild_pilot)
 
     p = sub.add_parser(

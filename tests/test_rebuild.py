@@ -172,3 +172,31 @@ def test_prosecution_passages_join_the_listing(grant_file, tmp_path):  # noqa: F
     rb.score(plan, store, agents, config.data, lambda n: grant_file, prosecution=prosecution)
     bf = [p for p in seen if "Drafter A" in p]
     assert bf and all("[1234567:h001] (PROSECUTION HISTORY" in p for p in bf)
+
+
+def test_reversed_priors_list_each_agents_candidates_backwards(grant_file, tmp_path):  # noqa: F811
+    config = load_config("configs/rebuild.yaml")
+    cases, terms, candidates = _tables()
+    plan, _ = sp.plan_terms(terms, candidates, cases, lambda n: grant_file)
+    agents = config["scoring"]["elicitation"]["agents"]
+    seen = []
+
+    class Watching(FakeElicitor):
+        def ask(self, prompt, schema):
+            seen.append(prompt)
+            return super().ask(prompt, schema)
+
+    store = sp.ResponseStore(Watching(), tmp_path / "responses")
+    forward = rb.score(plan, store, agents, config.data, lambda n: grant_file).priors
+    n_forward = len(seen)
+    backward, failures = rb.reversed_priors(plan, store, agents, config.data, lambda n: grant_file)
+    assert failures.empty
+    assert len(backward) == len(forward)
+    assert set(backward["prompt_id"].str.split("/").str[-1]) == {"reversed"}
+
+    def listed(prompt):
+        return re.findall(r"^- \[(\S+)\]", prompt, flags=re.M)
+
+    priors_asked = [p for p in seen[:n_forward] if listed(p)]
+    reversed_asked = seen[n_forward:]
+    assert sorted(map(listed, reversed_asked)) == sorted(listed(p)[::-1] for p in priors_asked)

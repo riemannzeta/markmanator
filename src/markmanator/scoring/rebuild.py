@@ -82,6 +82,68 @@ def request_count(
     }
 
 
+def prior_jobs(
+    plan: pd.DataFrame,
+    roster: dict[str, list[dict[str, Any]]],
+    store: ResponseStore,
+    floor: float,
+    reverse: bool = False,
+) -> list[tuple[str, Callable[[], pd.DataFrame]]]:
+    """Each rostered agent's two priors over the proposals and "some other construction"."""
+    jobs = []
+    for t in plan.itertuples():
+        cands = pd.DataFrame(
+            {
+                "cand_id": [t.cand_a, t.cand_b, other_id(t.term_id)],
+                "text": [t.text_a, t.text_b, OTHER_TEXT],
+            }
+        )
+        for agent in roster[t.patent_no]:
+            for source in PRIOR_SOURCES:
+
+                def job(t=t, cands=cands, agent=agent, source=source):
+                    return elicit_prior(
+                        store.view(f"prior_{source}", agent["agent_id"]),
+                        agent,
+                        t.term_id,
+                        t.claim_text,
+                        t.term,
+                        cands,
+                        source=source,
+                        floor=floor,
+                        reverse=reverse,
+                    )
+
+                jobs.append((f"prior|{source}|{agent['agent_id']}|{t.term_id}", job))
+    return jobs
+
+
+def reversed_priors(
+    plan: pd.DataFrame,
+    store: ResponseStore,
+    agents: list[dict[str, Any]],
+    config: dict[str, Any],
+    grant_path: Callable[[str], Path | None],
+    workers: int = 8,
+    prior_floor: float = 1e-4,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Step 4: the rebuild's priors asked again with each agent's candidates reversed.
+
+    The same agents as the rebuild ask (`agents_for`), so each reversed prior
+    pairs with one the rebuild stored. Returns the priors and the failures.
+    """
+    roster = {
+        p: agents_for(grant_passages(parse_grant(grant_path(p), p)), agents, config["rebuild"])
+        for p in sorted(plan["patent_no"].unique())
+    }
+    results, failures = _run(prior_jobs(plan, roster, store, prior_floor, reverse=True), workers)
+    priors = dict(sorted(results.items())).values()
+    return (
+        pd.concat(priors, ignore_index=True) if results else pd.DataFrame(),
+        pd.DataFrame(failures),
+    )
+
+
 @dataclass
 class RebuildResult:
     candidates: pd.DataFrame
@@ -140,30 +202,7 @@ def score(
         else pd.DataFrame(columns=["term_id", "feature_id"])
     )
 
-    prior_jobs = []
-    for t in plan.itertuples():
-        cands = pd.DataFrame(
-            {
-                "cand_id": [t.cand_a, t.cand_b, other_id(t.term_id)],
-                "text": [t.text_a, t.text_b, OTHER_TEXT],
-            }
-        )
-        for agent in roster[t.patent_no]:
-            for source in PRIOR_SOURCES:
-
-                def job(t=t, cands=cands, agent=agent, source=source):
-                    return elicit_prior(
-                        store.view(f"prior_{source}", agent["agent_id"]),
-                        agent,
-                        t.term_id,
-                        t.claim_text,
-                        t.term,
-                        cands,
-                        source=source,
-                        floor=prior_floor,
-                    )
-
-                prior_jobs.append((f"prior|{source}|{agent['agent_id']}|{t.term_id}", job))
+    jobs = prior_jobs(plan, roster, store, prior_floor)
 
     # Bayes factors: one queue per (patent, agent), in order, so every request
     # after the first reads the patent's passages from the cache.
@@ -200,7 +239,7 @@ def score(
         for patent in passages_by_patent
         for agent in roster[patent]
     ]
-    results, run_failures = _run([*bf_jobs, *prior_jobs], workers)
+    results, run_failures = _run([*bf_jobs, *jobs], workers)
     failures += run_failures
     results = dict(sorted(results.items()))
 
