@@ -9,7 +9,9 @@ scoring:
     # the extra-usage budget does, counted in a ledger that outlasts the run.
     # The budget sits below the credit he named, since requests in flight
     # when it is reached still finish. A rerun resumes from stored responses.
-    plan_ceiling: 1.0
+    # Stop at 95% of a window (2026-10-19): with extra usage at its monthly
+    # spend limit, a full window also stops this project's own threads.
+    plan_ceiling: 0.95
     overage_budget_usd: 70
     overage_ledger: /mnt/project-files/markmanator/data/overage_ledger.jsonl
     # Ten agents; a patent gets all ten when it runs past `long_patent_tokens`
