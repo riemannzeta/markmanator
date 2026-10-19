@@ -60,6 +60,10 @@ def test_labels_name_one_side_or_neither(tmp_path):
         "c:1#t2": "plaintiff",
         "c:1#t3": "neither",
     }
+    assert labels.set_index("term_id")["adopted_from"].to_dict() == {
+        "c:1#t2": "plaintiff",
+        "c:1#t3": "neither",
+    }
 
 
 def test_screen_fails_remembered_or_gaining_cases():
@@ -92,3 +96,19 @@ def test_main_test_counts_discordant_terms_and_corrects_for_two_forecasts():
     assert abs(out.loc["prior", "p"] - 0.5**8) < 1e-12
     assert out.loc["prior", "p_holm"] == 2 * 0.5**8
     assert bool(out.loc["prior", "skill_over_rule"])
+
+
+def test_main_test_drops_terms_a_forecast_could_not_price():
+    idx = ["t0", "t1", "t2"]
+    label = pd.Series(["plaintiff"] * 3, index=idx)
+    picks = pd.DataFrame(
+        {
+            "prior": ["plaintiff"] * 3,
+            "holistic": ["plaintiff", None, "defendant"],
+            "rule": ["plaintiff"] * 3,
+        },
+        index=idx,
+    )
+    out = ho.main_test(picks, label).set_index("forecast")
+    assert (out["terms"] == 2).all()
+    assert out.loc["holistic", "right"] == 1

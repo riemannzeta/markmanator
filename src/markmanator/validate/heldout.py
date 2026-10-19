@@ -88,7 +88,7 @@ def proposal_labels(
         votes = [matches[k] for k in sorted(matches) if k.startswith(f"label|{term_id}|")]
         if len(votes) < n_judges:
             continue  # a judge's request failed; reported in failures
-        t = by_term.loc[term_id]
+        t, o = by_term.loc[term_id], ruled.loc[term_id]
         share = {
             cid.rsplit(":", 1)[-1]: sum(cid in v for v in votes) / len(votes)
             for cid in (t.cand_a, t.cand_b)
@@ -146,9 +146,10 @@ def main_test(picks: pd.DataFrame, label: pd.Series) -> pd.DataFrame:
     """D2's main test on labelled terms: each forecast's top-1 matches against the rule's.
 
     `picks` has a column per forecast (side names) and a `rule` column, indexed
-    by term_id; `label` is the adopted side.
+    by term_id; `label` is the adopted side. A term some forecast could not
+    price (every agent's request failed) leaves the comparison for all of them.
     """
-    keep = label[label.isin(SIDES)].index.intersection(picks.index)
+    keep = label[label.isin(SIDES)].index.intersection(picks.dropna().index)
     y = label[keep]
     rule_right = picks.loc[keep, "rule"] == y
     rows, ps = [], {}
