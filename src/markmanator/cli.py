@@ -769,7 +769,7 @@ def cmd_rebuild_pilot(args: argparse.Namespace) -> int:
     out = args.out
     store = sp.ResponseStore(
         elicitor,
-        out / "responses",
+        args.responses or out / "responses",
         model=elicit_cfg["model"],
         effort=elicit_cfg["effort"],
         offline=args.offline,
@@ -818,7 +818,7 @@ def cmd_rebuild_pilot(args: argparse.Namespace) -> int:
         df = getattr(result, name)
         if not df.empty:
             df.to_parquet(out / f"{name}.parquet", index=False)
-    usage = sp.usage_summary(out / "responses")
+    usage = sp.usage_summary(store.root)
     manifest = _manifest(config, {"measurements": result.measurements}, "rebuild-pilot") | {
         "backend": backend,
         "terms": len(plan),
@@ -1873,6 +1873,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--allow-api", action="store_true", help="let the API backend spend credit")
     p.add_argument("--dry-run", action="store_true", help="count requests only")
     p.add_argument("--offline", action="store_true", help="read stored responses only")
+    p.add_argument(
+        "--responses",
+        type=Path,
+        help="stored answers to read and add to (default: OUT/responses); another run's "
+        "folder lets requests it already asked be served from disk",
+    )
     p.add_argument(
         "--reversed-priors",
         action="store_true",
