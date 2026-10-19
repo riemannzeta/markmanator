@@ -141,7 +141,7 @@ def cmd_parse_pilot(args: argparse.Namespace) -> int:
         from markmanator.scoring.backends import make_elicitor
 
         elicitor = make_elicitor(config["scoring"]["elicitation"])
-    missing = []
+    missing, jobs = [], []
     for (case_id, kind), (prompt, prompt_id) in cx.prepare_prompts(cases, docs).items():
         prompt_path = out / cx._slug(case_id) / f"{kind}.prompt.md"
         prompt_path.parent.mkdir(parents=True, exist_ok=True)
@@ -151,9 +151,18 @@ def cmd_parse_pilot(args: argparse.Namespace) -> int:
         if elicitor is None:
             missing.append(str(prompt_path))
             continue
-        result = elicitor.ask(prompt, cx.SCHEMAS[kind])
-        data = result.data | {"model": result.model, "prompt_id": prompt_id}
-        cx.save_extraction(data, kind, out, case_id)
+
+        def job(prompt=prompt, prompt_id=prompt_id, kind=kind, case_id=case_id):
+            result = elicitor.ask(prompt, cx.SCHEMAS[kind])
+            data = result.data | {"model": result.model, "prompt_id": prompt_id}
+            return cx.save_extraction(data, kind, out, case_id)
+
+        jobs.append((f"{kind}|{case_id}", job))
+    if jobs:
+        from markmanator.scoring.pilot import _run
+
+        _, failed = _run(jobs, args.workers)
+        missing += [f["job"] for f in failed]
 
     frames: dict[str, list[pd.DataFrame]] = {"terms": [], "candidates": [], "outcomes": []}
     for case_id in cases["case_id"]:
@@ -1899,6 +1908,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="ask Claude for missing extractions (needs ANTHROPIC_API_KEY)",
     )
+    p.add_argument("--workers", type=int, default=1, help="concurrent extraction requests")
     p.set_defaults(func=cmd_parse_pilot)
 
     p = sub.add_parser(
