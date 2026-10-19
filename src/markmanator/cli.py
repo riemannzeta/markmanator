@@ -718,7 +718,6 @@ def cmd_ipr_pilot(args: argparse.Namespace) -> int:
 def cmd_rebuild_pilot(args: argparse.Namespace) -> int:
     import logging
 
-    from markmanator.ingest.grant import grant_passages, parse_grant
     from markmanator.scoring import instrument as it
     from markmanator.scoring import pilot as sp
     from markmanator.scoring import rebuild as rb
@@ -742,12 +741,15 @@ def cmd_rebuild_pilot(args: argparse.Namespace) -> int:
         path = grants / f"{patent_no}.xml"
         return path if path.exists() else None
 
-    counts = {
-        p: len(
-            rb.agents_for(grant_passages(parse_grant(grant_path(p), p)), agents, config["rebuild"])
-        )
-        for p in sorted(plan["patent_no"].unique())
-    }
+    prosecution = (
+        pd.concat([pd.read_parquet(p) for p in args.prosecution], ignore_index=True)
+        if args.prosecution
+        else None
+    )
+    roster = rb.rosters(
+        rb.patent_passages(plan, grant_path, prosecution), agents, config["rebuild"]
+    )
+    counts = {p: len(a) for p, a in roster.items()}
     print(
         f"{len(plan)} terms of {len(counts)} patent(s); "
         f"{sum(n > config['rebuild']['agents_short'] for n in counts.values())} long patent(s)"
@@ -783,6 +785,7 @@ def cmd_rebuild_pilot(args: argparse.Namespace) -> int:
             grant_path,
             workers=args.workers,
             prior_floor=elicit_cfg["prior_floor"],
+            prosecution=prosecution,
         )
         out.mkdir(parents=True, exist_ok=True)
         if not priors.empty:
@@ -793,11 +796,6 @@ def cmd_rebuild_pilot(args: argparse.Namespace) -> int:
             print(f"{len(failures)} request(s) failed; see {out / 'failures_reversed.parquet'}")
             return 1
         return 0
-    prosecution = (
-        pd.concat([pd.read_parquet(p) for p in args.prosecution], ignore_index=True)
-        if args.prosecution
-        else None
-    )
     result = rb.score(
         plan,
         store,

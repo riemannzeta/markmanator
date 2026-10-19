@@ -44,6 +44,7 @@ log = logging.getLogger(__name__)
 
 OTHER_TEXT = "Some other construction than those listed."
 ORDERS = (False, True)  # flip: shown as A-B, then B-A
+IPR_SECTION = "INTER PARTES REVIEW"
 
 
 def other_id(term_id: str) -> str:
@@ -66,6 +67,38 @@ def agents_for(
     if patent_tokens(passages) > settings["long_patent_tokens"]:
         return agents
     return agents[: settings["agents_short"]]
+
+
+def patent_passages(
+    plan: pd.DataFrame,
+    grant_path: Callable[[str], Path | None],
+    prosecution: pd.DataFrame | None = None,
+) -> dict[str, pd.DataFrame]:
+    """Each planned patent's grant passages, followed by its prosecution passages."""
+    passages_by_patent = {
+        p: grant_passages(parse_grant(grant_path(p), p)) for p in sorted(plan["patent_no"].unique())
+    }
+    if prosecution is not None and not prosecution.empty:
+        for p, ps in passages_by_patent.items():
+            extra = prosecution.loc[prosecution["patent_no"] == p, list(ps.columns)]
+            passages_by_patent[p] = pd.concat([ps, extra], ignore_index=True)
+    return passages_by_patent
+
+
+def rosters(
+    passages_by_patent: dict[str, pd.DataFrame],
+    agents: list[dict[str, Any]],
+    settings: dict[str, Any],
+) -> dict[str, list[dict[str, Any]]]:
+    """Each patent's agents (`agents_for`).
+
+    A patent's length counts its file wrapper but not its IPR papers, so adding
+    IPR passages leaves each patent's agents as they were.
+    """
+    return {
+        p: agents_for(ps[~ps["section"].str.startswith(IPR_SECTION)], agents, settings)
+        for p, ps in passages_by_patent.items()
+    }
 
 
 def request_count(
@@ -126,16 +159,15 @@ def reversed_priors(
     grant_path: Callable[[str], Path | None],
     workers: int = 8,
     prior_floor: float = 1e-4,
+    prosecution: pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Step 4: the rebuild's priors asked again with each agent's candidates reversed.
 
-    The same agents as the rebuild ask (`agents_for`), so each reversed prior
-    pairs with one the rebuild stored. Returns the priors and the failures.
+    The same agents as the rebuild ask (pass the same `prosecution`), so each
+    reversed prior pairs with one the rebuild stored. Returns the priors and
+    the failures.
     """
-    roster = {
-        p: agents_for(grant_passages(parse_grant(grant_path(p), p)), agents, config["rebuild"])
-        for p in sorted(plan["patent_no"].unique())
-    }
+    roster = rosters(patent_passages(plan, grant_path, prosecution), agents, config["rebuild"])
     results, failures = _run(prior_jobs(plan, roster, store, prior_floor, reverse=True), workers)
     priors = dict(sorted(results.items())).values()
     return (
@@ -168,16 +200,9 @@ def score(
     prosecution: pd.DataFrame | None = None,
 ) -> RebuildResult:
     """Score the plan. `prosecution` holds file-wrapper passages to add to each patent's."""
-    settings = config["rebuild"]
     channels = config["channels"]
-    passages_by_patent = {
-        p: grant_passages(parse_grant(grant_path(p), p)) for p in sorted(plan["patent_no"].unique())
-    }
-    if prosecution is not None and not prosecution.empty:
-        for p, ps in passages_by_patent.items():
-            extra = prosecution.loc[prosecution["patent_no"] == p, list(ps.columns)]
-            passages_by_patent[p] = pd.concat([ps, extra], ignore_index=True)
-    roster = {p: agents_for(ps, agents, settings) for p, ps in passages_by_patent.items()}
+    passages_by_patent = patent_passages(plan, grant_path, prosecution)
+    roster = rosters(passages_by_patent, agents, config["rebuild"])
     feature_agent = agents[0]["agent_id"]
 
     # Features first: every Bayes factor request for a term shows them.
