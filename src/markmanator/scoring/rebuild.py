@@ -269,6 +269,29 @@ def reversed_priors(
     )
 
 
+def stated_priors(
+    plan: pd.DataFrame,
+    store: ResponseStore,
+    agents: list[dict[str, Any]],
+    config: dict[str, Any],
+    workers: int = 8,
+    prior_floor: float = 1e-4,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """D2's forecast (a): the first `agents_short` agents' two priors on every term.
+
+    Unlike the rebuild, a long patent gets no extra agents: the prior reads the
+    claim alone. Returns the priors and the failures.
+    """
+    chosen = agents[: config["rebuild"]["agents_short"]]
+    roster = {p: chosen for p in plan["patent_no"].unique()}
+    results, failures = _run(prior_jobs(plan, roster, store, prior_floor), workers)
+    priors = dict(sorted(results.items())).values()
+    return (
+        pd.concat(priors, ignore_index=True) if results else pd.DataFrame(),
+        pd.DataFrame(failures),
+    )
+
+
 def elicit_holistic(
     elicitor: Elicitor,
     agent: dict[str, Any],

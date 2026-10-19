@@ -796,6 +796,25 @@ def cmd_rebuild_pilot(args: argparse.Namespace) -> int:
             print(f"{len(failures)} request(s) failed; see {out / 'failures_reversed.parquet'}")
             return 1
         return 0
+    if args.priors_only:
+        priors, failures = rb.stated_priors(
+            plan,
+            store,
+            agents,
+            config.data,
+            workers=args.workers,
+            prior_floor=elicit_cfg["prior_floor"],
+        )
+        out.mkdir(parents=True, exist_ok=True)
+        plan.to_parquet(out / "plan.parquet", index=False)
+        if not priors.empty:
+            priors.to_parquet(out / "priors.parquet", index=False)
+        print(f"Asked {store.asked} new request(s); {store.served} served from disk.")
+        if not failures.empty:
+            failures.to_parquet(out / "priors_failures.parquet", index=False)
+            print(f"{len(failures)} request(s) failed; see {out / 'priors_failures.parquet'}")
+            return 1
+        return 0
     if args.holistic:
         forecasts, failures = rb.holistic(
             plan,
@@ -1415,6 +1434,90 @@ def _print_diagnostics(report: dict) -> None:
     print(report["snr"].round(3).to_string(index=False))
 
 
+def cmd_heldout_labels(args: argparse.Namespace) -> int:
+    import logging
+
+    from markmanator.scoring import pilot as sp
+    from markmanator.validate import heldout as ho
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    config = load_config(args.config)
+    elicit_cfg = config["scoring"]["elicitation"] | {"effort": args.judge_effort}
+    elicitor = None
+    if not args.offline:
+        from markmanator.scoring.backends import make_elicitor
+
+        if elicit_cfg.get("backend", "api") == "api":
+            print("D2 runs on the Max plan: pass --config configs/heldout.yaml.")
+            return 2
+        elicitor = make_elicitor(elicit_cfg)
+    store = sp.ResponseStore(
+        elicitor,
+        args.out / "responses",
+        model=elicit_cfg["model"],
+        effort=args.judge_effort,
+        offline=args.offline,
+    )
+    labels, failures = ho.proposal_labels(
+        pd.read_parquet(args.plan),
+        pd.read_parquet(args.data / "outcomes.parquet"),
+        store,
+        n_judges=args.judges,
+        majority=args.majority,
+        workers=args.workers,
+    )
+    args.out.mkdir(parents=True, exist_ok=True)
+    labels.to_parquet(args.out / "labels.parquet", index=False)
+    print(labels["label"].value_counts().to_string())
+    print(f"Asked {store.asked} new request(s); {store.served} served from disk.")
+    if failures:
+        pd.DataFrame(failures).to_parquet(args.out / "failures.parquet", index=False)
+        print(f"{len(failures)} request(s) failed; see {args.out / 'failures.parquet'}")
+        return 1
+    return 0
+
+
+def cmd_heldout_report(args: argparse.Namespace) -> int:
+    from markmanator.validate import heldout as ho
+
+    plan = pd.read_parquet(args.scoring / "plan.parquet")
+    cases = pd.read_parquet(args.data / "cases.parquet")
+    labels = pd.read_parquet(args.labels).set_index("term_id")
+    screened = ho.screen(pd.read_parquet(args.probe))
+    cases = cases.merge(screened, on="case_id", how="left")
+    cases["split"] = cases["case_id"].map(ho.split_of)
+    # D1: a post-cutoff case goes to test; a pre-cutoff case that fails the screen leaves both.
+    post = cases["test_split"].fillna(False).astype(bool)
+    cases.loc[post, "split"] = "test"
+    cases.loc[~post & ~cases["passed"].fillna(False).astype(bool), "split"] = "excluded"
+
+    prior = ho.term_probabilities(pd.read_parquet(args.scoring / "priors.parquet"), "log_prior")
+    holistic = ho.term_probabilities(pd.read_parquet(args.scoring / "holistic.parquet"), "log_p")
+    picks = pd.DataFrame(
+        {
+            "prior": prior[ho.SIDES].idxmax(axis=1),
+            "holistic": holistic[ho.SIDES].idxmax(axis=1),
+        }
+    ).join(ho.rule_picks(plan), how="inner")
+    split = plan.set_index("term_id")["case_id"].map(cases.set_index("case_id")["split"])
+    args.out.mkdir(parents=True, exist_ok=True)
+    cases.to_parquet(args.out / "cases.parquet", index=False)
+    picks.join(split.rename("split")).join(labels[["label", "adopted_from"]]).to_parquet(
+        args.out / "picks.parquet"
+    )
+    print(cases["split"].value_counts().to_string())
+    for name, terms in [("test", split[split == "test"].index), ("all held-out", split.index)]:
+        for label_name, label in [
+            ("judges", labels["label"]),
+            ("extractor", labels["adopted_from"]),
+        ]:
+            result = ho.main_test(picks.loc[picks.index.intersection(terms)], label)
+            result.to_parquet(args.out / f"main_test_{name.split()[0]}_{label_name}.parquet")
+            print(f"\n== {name}, {label_name} label")
+            print(result.to_string(index=False))
+    return 0
+
+
 def cmd_recall_probe(args: argparse.Namespace) -> int:
     import logging
 
@@ -1426,12 +1529,19 @@ def cmd_recall_probe(args: argparse.Namespace) -> int:
         logging.getLogger(noisy).setLevel(logging.WARNING)
     config = load_config(args.config)
     data = args.data
-    claims_path = data / "candidates" / "plan.parquet"
+    claims_path = args.plan or data / "candidates" / "plan.parquet"
+    outcomes = pd.read_parquet(data / "outcomes.parquet")
+    if args.labels:
+        # D2: the probe scores the side the coverage judges name.
+        labels = pd.read_parquet(args.labels)[["term_id", "label"]]
+        outcomes = outcomes.drop(columns="adopted_from").merge(
+            labels.rename(columns={"label": "adopted_from"}), on="term_id"
+        )
     items = rp.probe_items(
         pd.read_parquet(data / "cases.parquet"),
         pd.read_parquet(data / "terms.parquet"),
         pd.read_parquet(data / "candidates.parquet"),
-        pd.read_parquet(data / "outcomes.parquet"),
+        outcomes,
         pd.read_parquet(claims_path) if claims_path.exists() else None,
         cutoff=args.cutoff,
     )
@@ -1454,7 +1564,12 @@ def cmd_recall_probe(args: argparse.Namespace) -> int:
 
     def condition_view(model: str):
         elicitor = None
-        if not args.offline:
+        if not args.offline and elicit_cfg.get("backend", "api") == "claude_code":
+            from markmanator.scoring.backends import make_elicitor
+
+            # Claude Code's headless mode has no fallback model either.
+            elicitor = make_elicitor(elicit_cfg | {"model": model, "effort": args.effort})
+        elif not args.offline:
             from markmanator.scoring.backends import ClaudeElicitor
 
             # No fallback: the probe tests exactly the named model.
@@ -1907,6 +2022,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="only ask each agent, after reading the whole patent, which option the court adopts",
     )
+    p.add_argument(
+        "--priors-only",
+        action="store_true",
+        help="only ask the first five agents' two priors on every term (D2's forecast a)",
+    )
     p.set_defaults(func=cmd_rebuild_pilot)
 
     p = sub.add_parser(
@@ -2039,7 +2159,32 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--workers", type=int, default=8, help="concurrent requests")
     p.add_argument("--dry-run", action="store_true", help="count requests only")
     p.add_argument("--offline", action="store_true", help="build tables from stored responses only")
+    p.add_argument("--plan", type=Path, help="planned terms with claims (default: DATA/candidates)")
+    p.add_argument(
+        "--labels", type=Path, help="D2's labels (heldout-labels) instead of adopted_from"
+    )
     p.set_defaults(func=cmd_recall_probe)
+
+    p = sub.add_parser(
+        "heldout-labels", help="D2: coverage judges label each ruling against the two proposals"
+    )
+    p.add_argument("--data", type=Path, default=Path("data/heldout"), help="parse-pilot output")
+    p.add_argument("--plan", type=Path, default=Path("data/heldout/scoring/plan.parquet"))
+    p.add_argument("--out", type=Path, default=Path("data/heldout/labels"))
+    p.add_argument("--judges", type=int, default=3)
+    p.add_argument("--majority", type=float, default=0.5)
+    p.add_argument("--judge-effort", default="medium")
+    p.add_argument("--workers", type=int, default=8, help="concurrent requests")
+    p.add_argument("--offline", action="store_true", help="build tables from stored responses only")
+    p.set_defaults(func=cmd_heldout_labels)
+
+    p = sub.add_parser("heldout-report", help="D2: the recall screen, the splits and the main test")
+    p.add_argument("--data", type=Path, default=Path("data/heldout"))
+    p.add_argument("--scoring", type=Path, default=Path("data/heldout/scoring"))
+    p.add_argument("--labels", type=Path, default=Path("data/heldout/labels/labels.parquet"))
+    p.add_argument("--probe", type=Path, default=Path("data/heldout/recall_probe/results.parquet"))
+    p.add_argument("--out", type=Path, default=Path("data/heldout/report"))
+    p.set_defaults(func=cmd_heldout_report)
 
     p = sub.add_parser(
         "joint-pilot",
