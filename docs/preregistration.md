@@ -2,7 +2,7 @@
 
 **Status: registered 2026-10-15.** Michael Frank Martin approved the thresholds as drafted. The plan names the results that would show the approach fails; this document turns each into a test with a threshold. This commit's timestamp is the registration date: it precedes any reading of the pilot's adopted constructions. The claim construction orders were downloaded on 2026-10-14 and read only by a regex for patent numbers.
 
-Deviation D1 (registered 2026-10-18; see Deviations at the end) replaces the definition of the test split, criterion A4, and the commitment on test-split membership.
+Deviation D1 (registered 2026-10-18; see Deviations at the end) replaces the definition of the test split, criterion A4, and the commitment on test-split membership. Deviation D2 (registered on the date of its commit) replaces the method the main test scores, the definition of a top-1 match, and the labels, and sets aside the criteria that rest on Bayes factors.
 
 λ stays fixed from doctrine (the configuration's default tables) throughout. Outcomes test the model and never train it.
 
@@ -81,3 +81,35 @@ A5 sets a high bar: the district judge's accuracy against the Federal Circuit eq
 - The probe asks who won, not how the court worded its construction, and its anonymous prompt still shows the claim, so the gap cannot see memory that the claim alone triggers. A4's post-cutoff comparison checks for both. No held-out case is post-cutoff today, so the write-up reports that comparison's power, or that it could not run.
 - The second clause of A4 now applies to the whole test split, not to post-cutoff terms alone. Under the old clause, a post-cutoff set too small to show skill would have falsified A4 by itself.
 - A5 and B4 rest on Federal Circuit decisions, which the probe does not test. D1 leaves them unchanged.
+
+### D2. Rival forecasts replace the Phase 2 scorer
+
+**Status: registered on the date of this commit.** Michael Frank Martin chose this test on 2026-10-19 ("Test on held-out"), and his merge of this text registers it. It precedes any extraction from a held-out case's order or statement.
+
+**Reason.** The rebuilt scoring core (rebuild steps 3 to 5, `docs/rebuild_steps_3_5.md`) and a holistic forecast were scored on the 20 pilot cases, which D1 made the development set. On the 70 pilot terms where the court adopted one party's proposal, the Phillips posterior picked the court's side on 37, the stated prior (as defined below) on 42, the holistic forecast on 41, and the rule "pick the plain-meaning proposal" on 41. Passage evidence alone picked it on 33, at chance. Seventy terms cannot separate these forecasts, and none clearly beats the rule. The held-out cases can.
+
+**Seen before drafting.** For the 20 pilot cases: rulings, every pilot posterior, the instrument tests, the rescore and the holistic forecast. For the 44 held-out validation cases, nothing beyond D1's list: no term, proposal or ruling has been extracted.
+
+**Changes.**
+
+1. **Terms.** Every ruled term of a held-out case with a proposal from each party, after D1's recall screen and assignment. Each term's options are the two proposals and "some other construction."
+2. **Forecasts.** Three rival forecasts, each a probability over the three options:
+   - (a) **Prior.** Five Opus 5.5 agents at effort high each state two priors from the claim alone (`prior_ordinary@eed78dc9`, `prior_dictionary@a872168d`); probabilities below 10⁻⁴ are raised to it; the forecast averages the ten log priors and renormalizes.
+   - (b) **Holistic.** The same five agents each read the patent's grant text and its file-wrapper excerpts (`prosecution-pilot`) and state the probability that the court adopts each option (`holistic@71967930`, `rebuild-pilot --holistic`); the forecast averages the five log probabilities and renormalizes.
+   - (c) **Rule.** The plain-meaning proposal when exactly one proposal asks for plain and ordinary meaning or says no construction is needed (the regex in `scoring/features.py`); otherwise the plaintiff's proposal.
+
+   Requests run through Claude Code's headless mode on Michael's plan, as in rebuild step 1. The Phase 2 and rebuild posteriors leave the main test.
+3. **Labels.** Three coverage judges (`coverage@82613955`, effort medium) each compare the court's ruling with the two proposals. A proposal is adopted when at least two judges find it of the same scope as the ruling and at most one finds the other proposal so. Terms adopting neither or both proposals leave the main test. The extractor's `adopted_from` serves as a secondary label, and the write-up reports every result under both.
+4. **Top-1 match** (replaces the definition above): the forecast's larger probability between the two proposals falls on the adopted proposal. **Chance:** 1/2.
+5. **Main test.** On the test split's labelled terms, forecasts (a) and (b) are each compared with (c) by a one-sided exact McNemar test on top-1 matches. A forecast shows skill over the rule when its Holm-corrected p is below 0.05. If neither does, the write-up says that no forecast beat the rule on held-out cases.
+6. **Criteria.** A2 applies to (a) and (b), with the forecast's probability of the adopted proposal renormalized between the two proposals. A3 applies to (b), with dispersion measured as the standard deviation across the five agents of the log-odds between the proposals. A4 applies to (a) and (b) as D1 defines it. A1, B1, B2, B3 and B5 test Bayes factors and λ, which the main test no longer uses; they are not tested, and the write-up says so. A5 and B4 stay as registered.
+7. **Secondary analyses**, reported whatever they show:
+   - **Selection.** Top-1 matches of (b) on terms where all five agents put more than 0.8 on one proposal, against the remaining terms. If the litigated terms are close calls (Priest and Klein), skill concentrates in the confident terms.
+   - **Western District of Texas.** By case: the share of cases in which the plain-meaning side wins most of its terms, Western District of Texas against all other courts, one-sided Fisher exact. This prediction came from the pilot after looking (3 of 3 cases against 2 of 14), and it fails when p > 0.05.
+8. **Unchanged.** D1's development set, held-out cases, recall screen, assignment rule and test-split definition; every threshold in A1 to A5 and B1 to B5.
+
+**Limits.**
+
+- The rule (c) came from the pilot, and the pilot chose it. Held-out cases test it fairly only because it was fixed before they were read.
+- One model family produces forecasts (a) and (b) and the labels. A bias that family shares, for instance toward plain meaning, can raise agreement between forecast and label without any knowledge of the court.
+- If the held-out cases yield labelled terms at the pilot's rate (an estimate: 120 to 150), the main test is likely to detect only gains over the rule of roughly 10 percentage points or more (a rough estimate); a smaller gain may go unseen.
