@@ -882,6 +882,112 @@ def cmd_rebuild_pilot(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_contest_pilot(args: argparse.Namespace) -> int:
+    import logging
+
+    from markmanator.scoring import contest as ct
+    from markmanator.scoring import instrument as it
+    from markmanator.scoring import pilot as sp
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    config = load_config(args.config)
+    elicit_cfg = config["scoring"]["elicitation"]
+    agents = elicit_cfg["agents"]
+    backend = elicit_cfg.get("backend", "api")
+    if len(agents) < 2 * args.agents:
+        print(
+            f"The configuration lists {len(agents)} agents; the rereading needs {2 * args.agents}"
+        )
+        return 2
+    plan = pd.read_parquet(args.scoring / "plan.parquet")
+    terms = pd.read_parquet(args.data / "terms.parquet")
+    grants = args.raw / "uspto" / "grants"
+
+    def grant_path(patent_no: str) -> Path | None:
+        path = grants / f"{patent_no}.xml"
+        return path if path.exists() else None
+
+    prosecution = (
+        pd.concat([pd.read_parquet(p) for p in args.prosecution], ignore_index=True)
+        if args.prosecution
+        else None
+    )
+    named, lost = ct.named_units(plan, terms, grant_path)
+    patents = sorted(plan["patent_no"].unique())
+    rerun = ct.rerun_sample(patents, args.rerun_share)
+    n_claims = len(plan.drop_duplicates(["patent_no", "claim_no"]))
+    n_contest = 2 * args.agents * (len(patents) + len(rerun))
+    print(
+        f"{len(patents)} patent(s); named terms: {(named['tier'] == 'disputed').sum()} disputed, "
+        f"{(named['tier'] == 'agreed').sum()} agreed ({lost} on no scored patent); "
+        f"requests: {n_claims} claim segmentations, {n_contest} readings "
+        f"({len(rerun)} patent(s) reread)"
+    )
+    if args.dry_run:
+        return 0
+
+    elicitor = None
+    if not args.offline:
+        if backend == "api" and not args.allow_api:
+            print("The configured backend is the API, which spends credit; pass --allow-api.")
+            return 2
+        from markmanator.scoring.backends import make_elicitor
+
+        elicitor = make_elicitor(elicit_cfg)
+        if args.max_requests is not None:
+            elicitor = it.Capped(elicitor, args.max_requests)
+    out = args.out
+    store = sp.ResponseStore(
+        elicitor,
+        args.responses or out / "responses",
+        model=elicit_cfg["model"],
+        effort=elicit_cfg["effort"],
+        offline=args.offline,
+    )
+    phrases, seg_failures = ct.segment_claims(plan, store, agents[0], workers=args.workers)
+    if not seg_failures.empty:
+        out.mkdir(parents=True, exist_ok=True)
+        seg_failures.to_parquet(out / "failures.parquet", index=False)
+        print(f"{len(seg_failures)} segmentation request(s) failed; see {out / 'failures.parquet'}")
+        return 1
+    units = pd.concat([named, ct.sample_unflagged(named, phrases)], ignore_index=True)
+    print("Units:", units["tier"].value_counts().to_dict())
+    readings, failures = ct.contest(
+        units,
+        plan,
+        store,
+        agents,
+        grant_path,
+        rerun,
+        n_agents=args.agents,
+        workers=args.workers,
+        prosecution=prosecution,
+    )
+    out.mkdir(parents=True, exist_ok=True)
+    phrases.to_parquet(out / "phrases.parquet", index=False)
+    units.to_parquet(out / "units.parquet", index=False)
+    if not readings.empty:
+        readings.to_parquet(out / "readings.parquet", index=False)
+    usage = sp.usage_summary(store.root)
+    manifest = _manifest(config, {"measurements": readings}, "contest-pilot") | {
+        "backend": backend,
+        "units": units["tier"].value_counts().to_dict(),
+        "named_terms_without_patent": lost,
+        "rerun_patents": rerun,
+        "requests_asked": store.asked,
+        "requests_served_from_disk": store.served,
+        "failures": len(failures),
+        "usage": json.loads(usage.to_json()) if not usage.empty else {},
+    }
+    (out / "run.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(f"Asked {store.asked} new request(s); {store.served} served from disk.")
+    if not failures.empty:
+        failures.to_parquet(out / "failures.parquet", index=False)
+        print(f"{len(failures)} request(s) failed; see {out / 'failures.parquet'}")
+        return 1
+    return 0
+
+
 def cmd_instrument_tests(args: argparse.Namespace) -> int:
     import logging
 
@@ -2038,6 +2144,34 @@ def main(argv: list[str] | None = None) -> int:
         help="only ask the first five agents' two priors on every term (D2's forecast a)",
     )
     p.set_defaults(func=cmd_rebuild_pilot)
+
+    p = sub.add_parser(
+        "contest-pilot",
+        help="read litigated and unlitigated claim terms blind (dispersion study, Part L)",
+    )
+    p.add_argument("--data", type=Path, default=Path("data/pilot"), help="terms.parquet's folder")
+    p.add_argument(
+        "--scoring", type=Path, default=Path("data/pilot/rebuild_plain"), help="the plan's folder"
+    )
+    p.add_argument("--raw", type=Path, default=Path("data/raw"), help="download cache")
+    p.add_argument("--out", type=Path, default=Path("data/pilot/contest"))
+    p.add_argument(
+        "--prosecution",
+        type=Path,
+        action="append",
+        help="repeatable; prosecution passages (prosecution-pilot's passages.parquet)",
+    )
+    p.add_argument("--agents", type=int, default=5, help="agents per reading")
+    p.add_argument(
+        "--rerun-share", type=float, default=0.25, help="share of patents a second set rereads"
+    )
+    p.add_argument("--workers", type=int, default=5, help="concurrent requests")
+    p.add_argument("--max-requests", type=int, help="ask at most this many new requests")
+    p.add_argument("--allow-api", action="store_true", help="let the API backend spend credit")
+    p.add_argument("--dry-run", action="store_true", help="count requests only")
+    p.add_argument("--offline", action="store_true", help="read stored responses only")
+    p.add_argument("--responses", type=Path, help="stored answers (default: OUT/responses)")
+    p.set_defaults(func=cmd_contest_pilot)
 
     p = sub.add_parser(
         "prosecution-pilot",
