@@ -1994,9 +1994,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--section",
         default="pilot",
-        choices=["pilot", "validation"],
-        help="config section: the Phase 1 pilot, or the Phase 5 validation corpus "
-        "(with --config configs/validation.yaml)",
+        choices=["pilot", "validation", "extension"],
+        help="config section: the Phase 1 pilot, the Phase 5 validation corpus "
+        "(with --config configs/validation.yaml), or the dispersion study's extension "
+        "(with --config configs/dispersion_extension.yaml)",
     )
     p.add_argument(
         "--max-wait", type=float, default=900.0, help="longest pause for rate limits, seconds"

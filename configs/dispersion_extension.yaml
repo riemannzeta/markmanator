@@ -1,0 +1,48 @@
+# The dispersion study's extension beyond the pilot (Michael, 2026-10-21): a
+# development run, not registered. Part L needs only the parties' joint
+# statement or chart, which labels each named term disputed or agreed, so a
+# case qualifies without a claim construction order. Statements filed on or
+# after `test_after` (the scoring model's knowledge cutoff is June 2026) lead
+# the screen, from E.D. Tex., W.D. Tex. and D. Del.; D. Del. cases from any
+# date fill the rest, since the pilot has only four D. Del. patents. Free
+# RECAP filings only: the finder never buys from PACER.
+# Run: markmanator --config configs/dispersion_extension.yaml find-pilot
+#      --section extension --out data/extension
+# Extraction and readings run on the Max plan, as in the pilot's Part L run
+# (configs/rebuild.yaml's backend and agents), since the CLI takes one overlay.
+scoring:
+  elicitation:
+    backend: claude_code
+    plan_ceiling: 0.95
+    overage_budget_usd: 70
+    overage_ledger: /mnt/project-files/markmanator/data/overage_ledger.jsonl
+    agents:
+      - {agent_id: claude-a, prompt_variant: plain, order_seed: 1}
+      - {agent_id: claude-b, prompt_variant: plain, order_seed: 2}
+      - {agent_id: claude-c, prompt_variant: adversarial, order_seed: 3}
+      - {agent_id: claude-d, prompt_variant: adversarial, order_seed: 4}
+      - {agent_id: claude-e, prompt_variant: plain, order_seed: 5}
+      - {agent_id: claude-f, prompt_variant: plain, order_seed: 6}
+      - {agent_id: claude-g, prompt_variant: adversarial, order_seed: 7}
+      - {agent_id: claude-h, prompt_variant: plain, order_seed: 8}
+      - {agent_id: claude-i, prompt_variant: adversarial, order_seed: 9}
+      - {agent_id: claude-j, prompt_variant: plain, order_seed: 10}
+sources:
+  courtlistener:
+    rate_limits: [[14, 60], [150, 3600], [600, 86400]]
+
+extension:
+  target_cases: 30
+  test_after: "2026-07-01"
+  require: [statement]
+  courts: [ded]
+  software_cpc: [G06F, G06Q, H04L, G06N]
+  queries:
+    statement: '"joint claim construction"'
+  pages_per_query: 15
+  page_size: 20
+  recent:
+    courts: [txed, txwd, ded]
+    pages_per_query: 3
+  min_text_chars: 2000
+  exclude_dockets: {}
