@@ -65,4 +65,6 @@ def wrapper_documents(uspto: USPTO, patent_no: str) -> pd.DataFrame:
                 "path": str(path),
             }
         )
+    if not rows:  # an old wrapper may hold no readable paper of these kinds
+        return pd.DataFrame()
     return pd.DataFrame(rows).sort_values(["date", "doc_id"], ignore_index=True)
