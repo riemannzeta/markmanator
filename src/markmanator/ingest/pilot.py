@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import re
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -33,6 +34,9 @@ PHILLIPS_DATE = date(2005, 7, 12)
 
 # pypdf reports every malformed cross-reference; the text still extracts.
 logging.getLogger("pypdf").setLevel(logging.ERROR)
+
+# The filings a case needs by default: a joint statement and the order construing its terms.
+ROLES = ("statement", "order")
 
 _STATEMENT = re.compile(
     r"joint claim construction (?:and prehearing )?(?:statement|chart|brief)", re.I
@@ -133,6 +137,9 @@ def _searches(section: dict[str, Any]) -> list[tuple[str | None, str, int, dict[
             "order": after.isoformat(),
             "statement": after.replace(year=after.year - 1).isoformat(),
         }
+        if "order" not in section["queries"]:
+            # Without orders, a case's split follows its statement's date.
+            since["statement"] = after.isoformat()
         for court in recent.get("courts") or [None]:
             for role, query in section["queries"].items():
                 params = {
@@ -183,19 +190,23 @@ def harvest(cl: CourtListener, config: Config, section: str = "pilot") -> pd.Dat
     return docs.drop_duplicates("doc_id") if not docs.empty else docs
 
 
-def paired_dockets(docs: pd.DataFrame, first_after: str | None = None) -> list[str]:
-    """Dockets with both a statement and an order, alternating across courts.
+def paired_dockets(
+    docs: pd.DataFrame, first_after: str | None = None, need: Iterable[str] = ROLES
+) -> list[str]:
+    """Dockets with every role in `need`, alternating across courts.
 
-    Within a court, dockets with the most recent order come first. With
-    `first_after`, every docket whose order came on or after that date leads
-    the list, most recent first, so the test split is screened before the
-    target is reached.
+    Within a court, dockets with the most recent order come first (the most
+    recent statement, when orders are not needed). With `first_after`, every
+    docket whose order came on or after that date leads the list, most recent
+    first, so the test split is screened before the target is reached.
     """
     if docs.empty:
         return []
+    need = set(need)
+    anchor = "order" if "order" in need else "statement"
     roles = docs.groupby("docket_id")["role"].agg(set)
-    both = roles[roles.map(lambda r: {"statement", "order"} <= r)].index
-    orders = docs[docs["docket_id"].isin(both) & (docs["role"] == "order")]
+    both = roles[roles.map(lambda r: need <= r)].index
+    orders = docs[docs["docket_id"].isin(both) & (docs["role"] == anchor)]
     latest = orders.groupby(["court", "docket_id"])["entry_date"].max().reset_index()
     lead = []
     if first_after:
@@ -230,6 +241,8 @@ def find_pilot(
     """
     pilot = config[section]
     docs = harvest(cl, config, section)
+    need = set(pilot.get("require", ROLES))
+    anchor = "order" if "order" in need else "statement"
     test_after = str(pilot["test_after"]) if pilot.get("test_after") else None
     cases, kept_docs, patents, screen = [], [], {}, []
     excluded = {
@@ -237,7 +250,7 @@ def find_pilot(
         for sec in sorted({"pilot", section})
         for k, v in (config[sec].get("exclude_dockets") or {}).items()
     }
-    for docket_id in paired_dockets(docs, test_after):
+    for docket_id in paired_dockets(docs, test_after, need):
         if len(cases) >= pilot["target_cases"]:
             break
         mine = docs[docs["docket_id"] == docket_id].copy()
@@ -250,9 +263,9 @@ def find_pilot(
         texts = dict(zip(mine["doc_id"], (pdf_text(Path(p)) for p in mine["path"]), strict=True))
         mine["text_chars"] = [len(texts[i]) for i in mine["doc_id"]]
         readable = mine[mine["text_chars"] >= pilot["min_text_chars"]]
-        if not {"statement", "order"} <= set(readable["role"]):
+        if not need <= set(readable["role"]):
             screen.append(
-                row | {"kept": False, "reason": "statement or order not machine-readable"}
+                row | {"kept": False, "reason": f"{' or '.join(sorted(need))} not machine-readable"}
             )
             continue
         cited = asserted_patents("\n".join(texts[i] for i in readable["doc_id"]))
@@ -282,6 +295,10 @@ def find_pilot(
             screen.append(row | {"kept": False, "reason": "no grant full text"})
             continue
         order_date = readable.loc[readable["role"] == "order", "entry_date"].min()
+        order_date = order_date if isinstance(order_date, str) else ""
+        statement_date = readable.loc[readable["role"] == "statement", "entry_date"].max()
+        # The split follows the order, or the latest statement when orders are not needed.
+        split_date = order_date if anchor == "order" else statement_date
         case_id = f"{first['court']}-{first['docket_number']}"
         cases.append(
             {
@@ -291,13 +308,14 @@ def find_pilot(
                 "filing_date": first["filing_date"],
                 "patent_no": ";".join(software),
                 "cpc_classes": ";".join(sorted({c for n in software for c in patents[n]["cpc"]})),
-                "phillips_era": bool(order_date) and date.fromisoformat(order_date) > PHILLIPS_DATE,
+                "phillips_era": bool(split_date) and date.fromisoformat(split_date) > PHILLIPS_DATE,
                 "docket_id": docket_id,
                 "case_name": first["case_name"],
                 "order_date": order_date,
+                "statement_date": statement_date,
                 "other_patents": ";".join(n for n in found if n not in software),
             }
-            | ({"test_split": bool(order_date) and order_date >= test_after} if test_after else {})
+            | ({"test_split": bool(split_date) and split_date >= test_after} if test_after else {})
         )
         kept_docs.append(readable.assign(case_id=case_id).drop(columns=["case_name"]))
         screen.append(row | {"kept": True, "reason": ""})

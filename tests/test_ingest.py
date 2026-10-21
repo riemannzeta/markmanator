@@ -234,3 +234,27 @@ def test_find_pilot_skips_excluded_dockets_before_fetching(monkeypatch):
             "reason": "excluded: no free term chart",
         }
     ]
+
+
+def test_statement_only_dockets_qualify_when_orders_are_not_needed():
+    docs = pd.DataFrame(
+        [
+            ("1", "ded", "order", "2024-01-01"),
+            ("1", "ded", "statement", "2023-06-01"),
+            ("4", "ded", "statement", "2025-06-01"),
+            ("5", "txed", "statement", "2026-08-01"),
+        ],
+        columns=["docket_id", "court", "role", "entry_date"],
+    )
+    assert paired_dockets(docs) == ["1"]
+    # Without orders, the latest statement sets the order and the split.
+    assert paired_dockets(docs, first_after="2026-07-01", need=["statement"]) == ["5", "4", "1"]
+
+
+def test_extension_searches_post_cutoff_statements_in_three_courts():
+    overlay = Path(__file__).parents[1] / "configs" / "dispersion_extension.yaml"
+    section = load_config(overlay)["extension"]
+    searches = pilot._searches(section)
+    recent = [(court, params) for court, _, _, params in searches if params]
+    assert sorted(court for court, _ in recent) == ["ded", "txed", "txwd"]
+    assert {p["entry_date_filed_after"] for _, p in recent} == {"2026-07-01"}
