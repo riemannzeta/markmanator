@@ -882,6 +882,78 @@ def cmd_rebuild_pilot(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_mismatch_spans(args: argparse.Namespace) -> int:
+    import logging
+
+    from markmanator.ingest.grant import grant_passages, parse_grant
+    from markmanator.mismatch import spans as ms
+    from markmanator.scoring import instrument as it
+    from markmanator.scoring import pilot as sp
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    config = load_config(args.config)
+    elicit_cfg = config["scoring"]["elicitation"]
+    agents = elicit_cfg["agents"][: args.agents]
+    backend = elicit_cfg.get("backend", "api")
+    units = pd.read_parquet(args.units)[["unit_id", "patent_no", "text"]]
+    patents = sorted(units["patent_no"].unique())
+    print(
+        f"{len(units)} phrase(s) on {len(patents)} patent(s); "
+        f"requests: {len(patents) * len(agents)} ({len(agents)} agents per patent)"
+    )
+    if args.dry_run:
+        return 0
+
+    elicitor = None
+    if not args.offline:
+        if backend == "api" and not args.allow_api:
+            print("The configured backend is the API, which spends credit; pass --allow-api.")
+            return 2
+        from markmanator.scoring.backends import make_elicitor
+
+        elicitor = make_elicitor(elicit_cfg)
+        if args.max_requests is not None:
+            elicitor = it.Capped(elicitor, args.max_requests)
+    out = args.out
+    store = sp.ResponseStore(
+        elicitor,
+        args.responses or out / "responses",
+        model=elicit_cfg["model"],
+        effort=elicit_cfg["effort"],
+        offline=args.offline,
+    )
+    grants = {p: parse_grant(args.raw / "uspto" / "grants" / f"{p}.xml", p) for p in patents}
+    passages = {p: grant_passages(g) for p, g in grants.items()}
+    reports, failures = ms.spec_terms(units, store, agents, passages, workers=args.workers)
+    # The spec as detect counts it: description paragraphs, not the claims.
+    spec = {p: " ".join(t for _, _, t in g.paragraphs) for p, g in grants.items()}
+    flags = ms.mismatch_rows(units, spec, reports, config["mismatch"]["parallel_term_ratio"])
+    out.mkdir(parents=True, exist_ok=True)
+    if not reports.empty:
+        reports.to_parquet(out / "reports.parquet", index=False)
+    flags.to_parquet(out / "mismatch.parquet", index=False)
+    usage = sp.usage_summary(store.root)
+    manifest = _manifest(config, {"measurements": reports}, "mismatch-spans") | {
+        "backend": backend,
+        "agents": [a["agent_id"] for a in agents],
+        "phrases": len(units),
+        "patents": len(patents),
+        "flagged": int(flags["mismatch_flag"].sum()),
+        "requests_asked": store.asked,
+        "requests_served_from_disk": store.served,
+        "failures": len(failures),
+        "usage": json.loads(usage.to_json()) if not usage.empty else {},
+    }
+    (out / "run.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(f"Flagged {manifest['flagged']} of {len(units)} phrase(s).")
+    print(f"Asked {store.asked} new request(s); {store.served} served from disk.")
+    if not failures.empty:
+        failures.to_parquet(out / "failures.parquet", index=False)
+        print(f"{len(failures)} request(s) failed; see {out / 'failures.parquet'}")
+        return 1
+    return 0
+
+
 def cmd_contest_pilot(args: argparse.Namespace) -> int:
     import logging
 
@@ -2173,6 +2245,22 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--offline", action="store_true", help="read stored responses only")
     p.add_argument("--responses", type=Path, help="stored answers (default: OUT/responses)")
     p.set_defaults(func=cmd_contest_pilot)
+
+    p = sub.add_parser(
+        "mismatch-spans",
+        help="parallel spec terms and mismatch flags for every phrase the dispersion study read",
+    )
+    p.add_argument("--units", type=Path, required=True, help="parquet: unit_id, patent_no, text")
+    p.add_argument("--raw", type=Path, default=Path("data/raw"), help="download cache")
+    p.add_argument("--out", type=Path, default=Path("data/absent/mismatch"))
+    p.add_argument("--agents", type=int, default=5, help="agents per patent")
+    p.add_argument("--workers", type=int, default=5, help="concurrent requests")
+    p.add_argument("--max-requests", type=int, help="ask at most this many new requests")
+    p.add_argument("--allow-api", action="store_true", help="let the API backend spend credit")
+    p.add_argument("--dry-run", action="store_true", help="count requests only")
+    p.add_argument("--offline", action="store_true", help="read stored responses only")
+    p.add_argument("--responses", type=Path, help="stored answers (default: OUT/responses)")
+    p.set_defaults(func=cmd_mismatch_spans)
 
     p = sub.add_parser(
         "prosecution-pilot",

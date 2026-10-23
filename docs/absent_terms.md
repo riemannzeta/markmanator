@@ -102,21 +102,64 @@ Raw shares, not adjusted for length. A patent asserted in two districts counts i
 | Held-out | 0.56 | 0.56 | 0.49 |
 | Extension | 0.50 | 0.39 | 0.45 |
 
+## Follow-ups (2026-10-23)
+
+Michael asked on 2026-10-23 for three more checks. The first two spent no model time; the third took 1,095 Max-plan requests and no extra usage.
+
+**1. Noun phrases only.** spaCy tagged each span in its claim. A span counts as a noun phrase when exactly one of its words takes its syntactic head from outside the span and that word is a noun: "authentication credential" and "plurality of frequencies" pass, "operable to evaluate" and "in response to" fail. About 52% of disputed and unflagged spans pass. The reversal holds among noun phrases and weakens outside them, so the segmenter's verb fragments do not produce it.
+
+| Subset | Units (patents) | Odds ratio, absence [95%] |
+|---|---|---|
+| Noun phrases | 1,407 (186) | 0.46 [0.32, 0.67] |
+| Base noun chunks only (stricter) | 950 (164) | 0.53 [0.34, 0.81] |
+| Everything else | 1,214 (158) | 0.84 [0.55, 1.33] |
+
+**2. Mention count.** Dispute odds rise with how often the specification uses a span word for word. The reference is an absent span; all models hold log length fixed.
+
+| Mentions in the description and abstract | Odds ratio [95%] |
+|---|---|
+| 1 | 0.96 [0.65, 1.38] |
+| 2–4 | 1.88 [1.31, 2.69] |
+| 5–14 | 2.79 [1.85, 4.21] |
+| 15 or more | 5.60 [3.72, 8.55] |
+
+A single passing mention does no more than absence. Among spans the specification uses at all, each doubling of mentions multiplies the odds by about 1.3 (log mentions: 1.48 [1.30, 1.70]; noun phrases only, 1.40 [1.22, 1.64]). Counting paragraphs instead of mentions gives the same result. How often the claims themselves use the span also predicts disputes (1.63 [1.35, 2.02]), and with it in the model the mention effect shrinks to 1.23 [1.05, 1.44] but stays. So the specification's use of a term predicts a dispute beyond the term's weight in the claims.
+
+**3. Terminology mismatch, flagged.** The new `markmanator mismatch-spans` command asked five agents (claude-a to claude-e, Opus 5.5) to read each patent and name, for every span, blind to its tier, up to three terms the specification uses for the same element in other words, and whether a passage explicitly equates them (prompt `spec_terms`, worded as in `generate_candidates`). `mismatch/detect.py` then flagged each eligible span (at most five words, not "means for" or "step for") whose most-named parallel term occurs at least five times as often in the description as the span itself. 2,115 spans were eligible; 394 of all spans were flagged.
+
+| Eligible spans | Disputed | Agreed | Unflagged |
+|---|---|---|---|
+| Spans | 544 | 154 | 1,417 |
+| Flagged as a mismatch | 18% | 19% | 19% |
+| Flagged by 3 or more agents | 17% | 18% | 15% |
+| Explicit link, 3 or more agents | 20% | 23% | 9% |
+
+| Model, disputed vs unflagged, with log length | Units (patents) | Odds ratio [95%] |
+|---|---|---|
+| Mismatch flag | 1,868 (196) | 0.97 [0.72, 1.28] |
+| Flag by 3 or more agents | 1,868 (196) | 1.21 [0.91, 1.59] |
+| Flag, absent spans only | 505 (79) | 0.79 [0.48, 1.28] |
+| Flag by 3 or more agents, noun phrases only | 1,144 (173) | 0.98 [0.69, 1.38] |
+| Explicit link (3 or more agents) | 1,868 (196) | 2.82 [1.94, 4.08] |
+| Explicit link, with absence in the model | 1,868 (196) | 2.53 [1.73, 3.67]; absence 0.59 [0.42, 0.83] |
+
+A flagged mismatch does not predict a dispute, even among absent spans, where the mechanism should bite hardest. The flag is noisy: reading a 30-span sample of flags, I judged about 16 plausible mismatches ("switching device" for the specification's "switch module", "closed state" for "closed position"); the rest are abbreviations, reference numerals or loose associations ("pixel" for "electrode"). Counting only flags that three or more agents agree on leaves the result unchanged. What does predict a dispute is the reverse of a hidden mismatch: a passage that *explicitly* ties the claim phrase to a specification term, as a definition or a stated equivalence. Explicit links are post hoc and rest on the agents' reading of "explicit," so they need a fresh test before anyone relies on them.
+
 ## What the result means, and what would show it wrong
 
-The brief named two ways the mechanism could fail: an interval including 1, or an effect that vanishes once length enters. The effect does worse than vanish: it reverses, and the reversal is about as strong as the raw effect was. Parties fight over the specification's own vocabulary, not over words the specification never uses. One reading, chosen after seeing the data, is that a dispute needs intrinsic evidence on both sides. A phrase the specification describes gives the accused infringer embodiments to narrow it to and gives the owner broad passages to cite. A phrase the specification never uses gives neither side much to argue from, so it goes to plain meaning without a fight. That fits the selection account (litigated terms are close calls) and the closeness result, but this study did not test it.
+The brief named two ways the mechanism could fail: an interval including 1, or an effect that vanishes once length enters. The effect does worse than vanish: it reverses, and the reversal is about as strong as the raw effect was. Parties fight over the specification's own vocabulary, not over words the specification never uses. One reading, chosen after seeing the data, is that a dispute needs intrinsic evidence on both sides. A phrase the specification describes gives the accused infringer embodiments to narrow it to and gives the owner broad passages to cite. A phrase the specification never uses gives neither side much to argue from, so it goes to plain meaning without a fight. That fits the selection account (litigated terms are close calls) and the closeness result. The follow-ups support it: dispute odds rise with the number of mentions, and roughly treble where a passage explicitly defines or equates the term. Both tests came after the main result, so they need fresh cases before they count as confirmation.
 
 Three limits bear on how far the result reaches:
 
-1. **Absence is necessary for a terminology mismatch, not sufficient.** The plan's mechanism needs a parallel term that the specification uses far more often than the claim term. This test measured only the first half. The statement extractor's `mismatch_flag` is false on all 1,962 extracted terms, so the data hold no direct mismatch label. A true mismatch (absent term *and* a dominant parallel term) could still raise the odds of a dispute in a small subset that this test cannot see.
+1. **Absence is necessary for a terminology mismatch, not sufficient.** The plan's mechanism needs a parallel term that the specification uses far more often than the claim term. The main test measured only the first half, and the statement extractor's `mismatch_flag` is false on all 1,962 extracted terms. Follow-up 3 measured the second half with `mismatch/detect.py`: flagged mismatches are disputed no more often than other spans (0.97 [0.72, 1.28]), though the flag is noisy.
 2. **Verbatim matching misses paraphrase in both directions.** A claim phrase can be "absent" because the specification inflects it or reorders its words. Folding plurals changed nothing, and the content-word measure points the same way, so inflection does not explain the reversal.
-3. **Unflagged phrases come from a model's segmentation of each claim.** If the segmenter favors phrases unlike the specification's language, the comparison tilts. Restricting to spans with content-word edges and to short spans left the ratio between 0.45 and 0.54.
+3. **Unflagged phrases come from a model's segmentation of each claim.** If the segmenter favors phrases unlike the specification's language, the comparison tilts. Restricting to spans with content-word edges, to short spans, or to noun phrases (follow-up 1) left the ratio between 0.45 and 0.54.
 
-**Evidence that would overturn the reversal:** a dispute rate that rises with absence among terms flagged by `mismatch/detect.py` (an absent term with a parallel spec term at 5:1 or more); a reversal confined to one district or one plaintiff's patents (it held in all three sets, but districts were not fit separately); or post-cutoff cases where absent phrases of a given length are disputed at least as often as present ones.
+**Evidence that would overturn the reversal:** a reversal confined to one district or one plaintiff's patents (it held in all three sets, but districts were not fit separately); or post-cutoff cases where absent phrases of a given length are disputed at least as often as present ones.
 
 ## For Task A (deviation D3)
 
-The brief made P4 conditional on Task B's support. Task B does not support P4 as drafted ("terms absent from the specification are disputed more often"), so D3 should drop it. The reverse direction has strong development support, replicated in three sets, and D3 could register it instead: "within a patent and holding length fixed, terms present in the specification are disputed more often." Adding it would put four predictions under the Holm correction instead of three, which costs P1 some power on a test set of perhaps 25 patents. The cleaner choice is to leave P4 out of the Holm family and report the reverse direction on the post-cutoff cases as a descriptive check.
+The brief made P4 conditional on Task B's support. Task B does not support P4 as drafted ("terms absent from the specification are disputed more often"), so D3 should drop it. The reverse direction has strong development support, replicated in three sets, and D3 could register it instead: "within a patent and holding length fixed, terms present in the specification are disputed more often." Adding it would put four predictions under the Holm correction instead of three, which costs P1 some power on a test set of perhaps 25 patents. The cleaner choice is to leave P4 out of the Holm family and report the reverse direction on the post-cutoff cases as a descriptive check. The mention-count gradient and the explicit-link effect could be reported the same way.
 
 ## Files
 
@@ -126,3 +169,5 @@ In the shared folder's `analysis/absent/`:
 - `termhood_check.py`: the three content-word and length robustness rows.
 - `absent_output.txt`, `termhood_output.txt`: the printed results above.
 - `absent_terms.parquet`: one row per term, with its span, match type, `absent_exact`, `absent_stem`, `content_share` and closeness.
+- `followups.py`, `followups_output.txt`, `followups.parquet`: follow-ups 1 and 2 (needs `spacy` and `en_core_web_sm`; the script's docstring gives the command).
+- `mismatch_analysis.py`, `mismatch_output.txt`, `mismatch_spans.parquet`: follow-up 3. The agents' reports and flags are in `data/absent/mismatch/` (from `markmanator --config configs/dispersion_extension.yaml mismatch-spans --units data/absent/spans.parquet`).
