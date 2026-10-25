@@ -49,11 +49,16 @@ def excerpts_schema(term_ids: list[str]) -> dict[str, Any]:
     }
 
 
-def elicit_excerpts(elicitor: Elicitor, doc: pd.Series, terms: pd.DataFrame) -> pd.DataFrame:
-    """The statements in one paper that bear on the patent's disputed terms."""
-    template, prompt_id = prompts.load("prosecution")
+def elicit_excerpts(
+    elicitor: Elicitor, doc: pd.Series, terms: pd.DataFrame, prompt: str = "prosecution"
+) -> pd.DataFrame:
+    """The statements in one paper that bear on the patent's disputed terms.
+
+    `prompt` names the template; "prosecution_named" lists the terms as named
+    for construction rather than disputed, for Task C's agreed terms."""
+    template, prompt_id = prompts.load(prompt)
     listing = "\n".join(f'- [{t.term_id}] "{t.term}"' for t in terms.itertuples())
-    prompt = (
+    text = (
         pdf_mark(doc["path"])
         + "\n"
         + template.substitute(
@@ -64,7 +69,7 @@ def elicit_excerpts(elicitor: Elicitor, doc: pd.Series, terms: pd.DataFrame) -> 
             terms=listing,
         )
     )
-    result = elicitor.ask(prompt, excerpts_schema(sorted(terms["term_id"])))
+    result = elicitor.ask(text, excerpts_schema(sorted(terms["term_id"])))
     rows = [
         {
             "doc_id": doc["doc_id"],
@@ -90,11 +95,13 @@ def ipr_text(doc: pd.Series) -> str:
     return "\n\n".join(f"[Page {i}]\n{text.strip()}" for i, text in enumerate(pages, 1))
 
 
-def elicit_ipr_excerpts(elicitor: Elicitor, doc: pd.Series, terms: pd.DataFrame) -> pd.DataFrame:
+def elicit_ipr_excerpts(
+    elicitor: Elicitor, doc: pd.Series, terms: pd.DataFrame, prompt: str = "ipr"
+) -> pd.DataFrame:
     """The patent owner's statements in one IPR paper that bear on the disputed terms."""
-    template, prompt_id = prompts.load("ipr")
+    template, prompt_id = prompts.load(prompt)
     listing = "\n".join(f'- [{t.term_id}] "{t.term}"' for t in terms.itertuples())
-    prompt = (
+    text = (
         ipr_text(doc)
         + "\n\n"
         + template.substitute(
@@ -105,7 +112,7 @@ def elicit_ipr_excerpts(elicitor: Elicitor, doc: pd.Series, terms: pd.DataFrame)
             terms=listing,
         )
     )
-    result = elicitor.ask(prompt, excerpts_schema(sorted(terms["term_id"])))
+    result = elicitor.ask(text, excerpts_schema(sorted(terms["term_id"])))
     rows = [
         {
             "doc_id": doc["doc_id"],

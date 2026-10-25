@@ -1,0 +1,17 @@
+# Task C (docs/causal_model_plan.md, Stage 1): the record behind agreed
+# constructions. Run on the Max plan's limits through Claude Code, as the
+# dispersion extension was; stop at 95% of either window, since a full window
+# also stops this project's own threads. The extra-usage budget and ledger are
+# the rebuild's, so every run shares one cap below Michael's prepaid credit.
+# Run: markmanator --config configs/agreed_terms.yaml agreed-terms
+#      --per-term exports/pilot_per_term_v2.csv
+#      --spans analysis/absent/absent_terms.parquet
+#      --ptab-papers <ptab_survey.py's papers.parquet> --out data/agreed
+# File-wrapper and IPR papers are read at the configured effort (high), as in
+# the prosecution and IPR runs; the basis and record judges at medium.
+scoring:
+  elicitation:
+    backend: claude_code
+    plan_ceiling: 0.95
+    overage_budget_usd: 70
+    overage_ledger: /mnt/project-files/markmanator/data/overage_ledger.jsonl
