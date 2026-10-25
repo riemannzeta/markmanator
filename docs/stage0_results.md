@@ -73,7 +73,7 @@ On 211 patents with a detailed description, disputed against unflagged: descript
 
 ## T3: lexical vagueness against closeness
 
-Closeness keeps its effect almost exactly when the markers enter (log OR kept 99% [97.5%, 101%]; OR 4.12 [3.41, 5.06] against 4.16), and among unmarked spans its within-patent AUC is 0.786 [0.751, 0.818], against 0.797 on all spans. R1 does not explain closeness. Markers do carry their own effect: a nonce word raises dispute odds sevenfold net of closeness (7.08 [3.34, 16.1]), while functional language and terms of degree add nothing measurable. Terms of degree are rare here (10 spans), so their interval is uninformative. Task B's broader lists give the same result (AUC 0.796 among unmarked spans).
+Closeness keeps its effect almost exactly when the markers enter (log OR kept 99% [97.5%, 101%]; OR 4.12 [3.41, 5.06] against 4.16), and among unmarked spans its within-patent AUC is 0.786 [0.751, 0.818], against 0.797 on all spans. R1 does not explain closeness. Markers do carry their own effect: a nonce word raises dispute odds sevenfold net of closeness and length (7.08 [3.34, 16.1]), while functional language and terms of degree add nothing measurable. With validity exposure also in, the nonce word's odds ratio falls to 4.9 [1.9, 12.7] (1,000 resamples, a check run after the report): the agents already score part of what makes "module" or "unit" a § 112(f) target, and part escapes them. Most disputed nonce-word spans are validity disputes (three quarters of "unit" and "element" spans, 42% of "module" spans). Terms of degree are rare here (10 spans), so their interval is uninformative. Task B's broader lists give the same result (AUC 0.796 among unmarked spans).
 
 ## T4: two routes to naming
 
