@@ -1,7 +1,7 @@
 # Stage 3b of docs/causal_model_plan.md, registered by D3 (docs/preregistration.md):
 # the model-read arm. Joint claim construction statements or charts filed on or
 # after `test_after` (the scoring model's knowledge cutoff is June 2026), from
-# the four districts of the development set, software patents only, found
+# the four districts of the development set, any technology field (D4), found
 # before D3's collection date. No case may share a docket with the development
 # set, and D3 drops any case that shares a patent with the 219 development
 # patents or whose latest statement predates `test_after`. The documents in
@@ -20,7 +20,8 @@ stage3b:
   test_after: "2026-07-01"
   require: [statement]
   courts: []                 # no undated searches; `recent` alone runs
-  software_cpc: [G06F, G06Q, H04L, G06N]
+  software_cpc: null         # D4: every technology field (D3 had G06F, G06Q, H04L, G06N)
+  min_full_mentions: 1       # D4: a patent the statement names once in full counts
   queries:
     statement: '"joint claim construction"'
   pages_per_query: 0

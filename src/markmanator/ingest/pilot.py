@@ -88,12 +88,14 @@ def patent_numbers(text: str, lo: int = 4_000_000, hi: int = 13_000_000) -> list
 _SHORT_FORM = re.compile(r"[\u2019'\u2018`]\s?(\d{3})\s+(?:patent|pat\b)", re.I)
 
 
-def asserted_patents(text: str, min_short_forms: int = 3) -> list[str]:
+def asserted_patents(text: str, min_short_forms: int = 3, min_full: int = 2) -> list[str]:
     """Patents a filing litigates, as opposed to prior art it merely cites.
 
     Asserted patents get short forms ("the '814 patent") throughout a filing,
     while cited art is named once in full. Filings that use no short forms
-    ("the Asserted Patent") fall back to numbers named in full at least twice.
+    ("the Asserted Patent") fall back to numbers named in full at least
+    `min_full` times; D4 lowers it to once for arm 3b, whose Texas statements
+    name each asserted patent once.
     """
     cited = patent_numbers(text)
     short = Counter(_SHORT_FORM.findall(text))
@@ -101,7 +103,11 @@ def asserted_patents(text: str, min_short_forms: int = 3) -> list[str]:
     if asserted:
         return asserted
     full = Counter(normalize_patent_no(m.group(0)) for m in _PATENT_NO.finditer(text))
-    return [n for n in cited if full[n] >= 2]
+    # A filing that keeps using short forms none of its full numbers match names
+    # its asserted patents only by short form; its full numbers are cited art.
+    heavy = any(c >= min_short_forms for c in short.values())
+    need = max(min_full, 2) if heavy else min_full
+    return [n for n in cited if full[n] >= need]
 
 
 def pdf_text(path: Path) -> str:
@@ -112,8 +118,13 @@ def pdf_text(path: Path) -> str:
         return ""
 
 
-def is_software(cpc: list[str], subclasses: list[str]) -> bool:
-    """True when the first-listed CPC symbol falls in a software subclass."""
+def is_software(cpc: list[str], subclasses: list[str] | None) -> bool:
+    """True when the first-listed CPC symbol falls in a software subclass.
+
+    `subclasses` None admits every field (D4's arm 3b).
+    """
+    if subclasses is None:
+        return True
     return bool(cpc) and cpc[0].replace(" ", "")[:4] in subclasses
 
 
@@ -268,7 +279,10 @@ def find_pilot(
                 row | {"kept": False, "reason": f"{' or '.join(sorted(need))} not machine-readable"}
             )
             continue
-        cited = asserted_patents("\n".join(texts[i] for i in readable["doc_id"]))
+        cited = asserted_patents(
+            "\n".join(texts[i] for i in readable["doc_id"]),
+            min_full=pilot.get("min_full_mentions", 2),
+        )
         found = []
         for number in cited[:10]:
             if number not in patents:
