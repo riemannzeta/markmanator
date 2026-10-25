@@ -199,3 +199,12 @@ A5 sets a high bar: the district judge's accuracy against the Federal Circuit eq
 - Arm 3a's measures need no model, but its extraction reads the statement with one, and its segmentation reads the claims with one. Neither sees the specification's readings.
 - Three or four districts supply every arm. A result may not travel to other courts.
 - The power figures assume fresh patents resemble the development patents.
+
+**Correction, 2026-10-25, before any statement of either arm was read.** Writing the arm scripts that change 9 requires showed four gaps in D3 as merged. Each is corrected to match the development code that produced D3's development estimates:
+
+1. **P(other)** (change 6, used by P6) comes from the holistic readings (`holistic@71967930`, the five agents, with the file-wrapper excerpts from `prosecution-pilot`), as in the dispersion study whose AUC of 0.73 D3 cites. The contest prompt asks for no such probability.
+2. **Arm 3b's readings** include the file-wrapper excerpts (`prosecution-pilot`, passed to `contest-pilot --prosecution`), as every development reading did.
+3. **The link vote** (change 6) is built by `absent/mismatch_analysis.py`, now among the fixed scripts, from `mismatch-spans` run on each claim span.
+4. **Arm scripts** (change 9) are in `analysis/stage3/` (run order in its README). `run_fixed.py` runs each fixed script unchanged except for its list of sets and the development analysis after its measures. Run on the extension set, it reproduces the development measures on all 659 spans that no earlier set read. `d3_test.py` computes changes 7 and 8. It also fixes two details D3 left open. The noun-chunk sensitivity keeps the unflagged phrases that lie in a spaCy base noun chunk ending in a noun (`np_base`). A coefficient above 10 in absolute value is reported as not estimable (separation).
+
+Michael approved buying the 25 listed post-cutoff documents on 2026-10-25, and `analysis/stage3/buy_post_cutoff.py` bought them through CourtListener's RECAP fetch that day.
