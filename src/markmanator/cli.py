@@ -2304,10 +2304,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--section",
         default="pilot",
-        choices=["pilot", "validation", "extension"],
+        choices=["pilot", "validation", "extension", "stage3a", "stage3b"],
         help="config section: the Phase 1 pilot, the Phase 5 validation corpus "
-        "(with --config configs/validation.yaml), or the dispersion study's extension "
-        "(with --config configs/dispersion_extension.yaml)",
+        "(with --config configs/validation.yaml), the dispersion study's extension "
+        "(with --config configs/dispersion_extension.yaml), or D3's model-free and "
+        "model-read arms (with --config configs/stage3a.yaml or configs/stage3b.yaml)",
     )
     p.add_argument(
         "--max-wait", type=float, default=900.0, help="longest pause for rate limits, seconds"
