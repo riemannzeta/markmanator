@@ -954,6 +954,244 @@ def cmd_mismatch_spans(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_agreed_terms(args: argparse.Namespace) -> int:
+    """Task C: the record behind agreed constructions, and a blind record check."""
+    import logging
+    import xml.etree.ElementTree as ET
+
+    from markmanator.ingest.grant import _DOCTYPE, _text, parse_grant
+    from markmanator.ingest.ptab import KINDS as IPR_KINDS
+    from markmanator.ingest.ptab import SCANNED_WORDS_PER_PAGE, pdf_pages
+    from markmanator.scoring import agreed as ag
+    from markmanator.scoring import instrument as it
+    from markmanator.scoring import pilot as sp
+    from markmanator.scoring import prosecution as pr
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    config = load_config(args.config)
+    elicit_cfg = config["scoring"]["elicitation"]
+    backend = elicit_cfg.get("backend", "api")
+    D, out = args.data, args.out
+    out.mkdir(parents=True, exist_ok=True)
+    sets = ["pilot", "heldout", "extension"]
+    units = ag.named_units(
+        pd.read_csv(args.per_term, dtype={"patent": str}), pd.read_parquet(args.spans)
+    )
+    terms = {
+        s: pd.read_parquet(D / s / "terms.parquet").drop_duplicates("term_id").set_index("term_id")
+        for s in sets
+    }
+
+    # Each source term's filing: the statement (or, for an order-only term, the
+    # order) its set's extraction read, cut to the docket entry it came from.
+    def extraction(s: str, case_id: str, source: str) -> str:
+        path = D / s / "extractions" / case_id.replace(":", "_") / f"{source}.prompt.md"
+        return path.read_text() if path.exists() else ""
+
+    filings = {}
+    for u in units.itertuples():
+        found = []
+        for tid in str(u.source_term_ids).split(";"):
+            if tid not in terms[u.set].index:
+                continue
+            t = terms[u.set].loc[tid]
+            whole = extraction(u.set, t["case_id"], str(t["term_source"]))
+            text, date = ag.filing_section(whole, str(t["source_entry"]))
+            found.append((date, tid, text, t["agreed_construction"] or "", whole))
+        filings[u.unit_id] = sorted(found)
+    units["filing_date"] = units["unit_id"].map(lambda u: filings[u][0][0] if filings[u] else "")
+    cutoff = units[units["filing_date"] != ""].groupby("patent_no")["filing_date"].min()
+    print(
+        f"{len(units)} named term(s) on {units['patent_no'].nunique()} patent(s): "
+        + ", ".join(f"{k} {v}" for k, v in units["tier"].value_counts().items())
+    )
+
+    # The papers: every file-wrapper paper the prosecution runs listed, and the
+    # patent owner's IPR papers filed before the patent's first joint filing.
+    docs = pd.concat(
+        [pd.read_parquet(D / s / "prosecution" / "documents.parquet") for s in sets]
+    ).drop_duplicates("doc_id")
+    docs = docs[docs["patent_no"].isin(units["patent_no"])].reset_index(drop=True)
+    ipr = pd.read_parquet(args.ptab_papers) if args.ptab_papers else pd.DataFrame()
+    if not ipr.empty:
+        ipr = ipr[ipr["kind"].isin(IPR_KINDS) & ipr["patent_no"].isin(units["patent_no"])]
+        ipr = ipr[ipr["path"].notna()]
+        ipr = ipr[ipr["filing_date"] < ipr["patent_no"].map(cutoff).fillna("0000")]
+        ipr = ipr.drop_duplicates(["patent_no", "doc_id"]).reset_index(drop=True)
+        pages = {r.doc_id: pdf_pages(Path(r.path)) for r in ipr.itertuples()}
+        ipr = ipr.assign(
+            description=ipr["kind"].map(IPR_KINDS),
+            date=ipr["filing_date"],
+            pages=ipr["doc_id"].map(lambda d: len(pages[d])),
+            scanned=ipr["doc_id"].map(
+                lambda d: (
+                    sum(len(p.split()) for p in pages[d])
+                    < SCANNED_WORDS_PER_PAGE * max(len(pages[d]), 1)
+                )
+            ),
+        )
+    judges = elicit_cfg["agents"][: args.judges]
+    n_patents = units["patent_no"].nunique()
+    n_agreed = int((units["tier"] == "agreed").sum())
+    print(
+        f"requests: {len(docs)} file-wrapper paper(s), {len(ipr)} IPR paper(s), "
+        f"{n_agreed * len(judges)} basis ({len(judges)} judges), "
+        f"{n_patents * len(judges)} record check"
+    )
+    if args.dry_run:
+        return 0
+
+    def elicitor_for(effort: str):
+        if args.offline:
+            return None
+        if backend == "api" and not args.allow_api:
+            raise SystemExit("The configured backend is the API; pass --allow-api.")
+        from markmanator.scoring.backends import make_elicitor
+
+        e = make_elicitor(elicit_cfg | {"effort": effort})
+        return it.Capped(e, args.max_requests) if args.max_requests is not None else e
+
+    root = args.responses or out / "responses"
+    reader = elicit_cfg["agents"][0]["agent_id"]
+    readers = sp.ResponseStore(
+        elicitor_for(elicit_cfg["effort"]),
+        root,
+        model=elicit_cfg["model"],
+        effort=elicit_cfg["effort"],
+        offline=args.offline,
+    )
+    plan = units.rename(columns={"unit_id": "term_id", "text": "term"})
+    jobs = [
+        (
+            f"prosecution|{d.doc_id}",
+            lambda d=d: pr.elicit_excerpts(
+                readers.view("prosecution_named", reader),
+                d,
+                plan[plan["patent_no"] == d.patent_no],
+                prompt="prosecution_named",
+            ).assign(source="prosecution: " + d.description, date=d.date),
+        )
+        for _, d in docs.iterrows()
+    ] + [
+        (
+            f"ipr|{d.doc_id}",
+            lambda d=d: pr.elicit_ipr_excerpts(
+                readers.view("ipr_named", reader),
+                d,
+                plan[plan["patent_no"] == d.patent_no],
+                prompt="ipr_named",
+            ).assign(source=f"{d.trial_number}: {d.description}", date=d.date),
+        )
+        for _, d in ipr.iterrows()
+    ]
+    results, failures = sp._run(jobs, args.workers)
+    cols = ["doc_id", "text", "term_ids", "page", "model", "prompt_id", "source", "date"]
+    excerpts = pd.concat(
+        [pd.DataFrame(columns=cols), *dict(sorted(results.items())).values()], ignore_index=True
+    )
+    excerpts.to_parquet(out / "excerpts.parquet", index=False)
+    print(f"{len(excerpts)} excerpt(s) from {excerpts['doc_id'].nunique()} paper(s)")
+    if args.excerpts_only:
+        if failures:
+            pd.DataFrame(failures).to_parquet(out / "failures.parquet", index=False)
+            print(f"{len(failures)} request(s) failed; see {out / 'failures.parquet'}")
+        return 1 if failures else 0
+
+    # The inputs each judge reads.
+    spec = {}
+    for p in sorted(units["patent_no"].unique()):
+        path = args.raw / "uspto" / "grants" / f"{p}.xml"
+        g = parse_grant(path, p)
+        xml = ET.fromstring(_DOCTYPE.sub("", path.read_text(encoding="utf-8"), count=1))
+        spec[p] = [t for _, _, t in g.paragraphs] + [_text(a) for a in xml.findall(".//abstract")]
+    items = []
+    for u in units.itertuples():
+        found = filings[u.unit_id]
+        construction = next((f[3] for f in found if f[3]), "")
+        filing = ""
+        if found and u.tier == "agreed":
+            # An extraction can cite the main entry for a term its attachment holds.
+            filing = ag.filing_window(found[0][2], construction, u.text) or ag.filing_window(
+                found[0][4].split("=====", 2)[-1], construction, u.text
+            )
+        forms = ag.term_forms(u.text, u.span)
+        items.append(
+            {
+                "unit_id": u.unit_id,
+                "patent_no": u.patent_no,
+                "tier": u.tier,
+                "term": u.text,
+                "construction": construction,
+                "filing_date": u.filing_date,
+                "filing": filing,
+                "definitions": ag.definitional_sentences(spec[u.patent_no], forms),
+                "excerpts": ag.item_excerpts(excerpts, u.unit_id),
+            }
+        )
+    pd.DataFrame(items).to_parquet(out / "items.parquet", index=False)
+
+    judged = sp.ResponseStore(
+        elicitor_for(args.judge_effort),
+        root,
+        model=elicit_cfg["model"],
+        effort=args.judge_effort,
+        offline=args.offline,
+    )
+    by_patent: dict[str, list[dict]] = {}
+    for i in items:
+        by_patent.setdefault(i["patent_no"], []).append(i)
+    jobs = [
+        (
+            f"basis|{a['agent_id']}|{i['unit_id']}",
+            lambda i=i, a=a: [ag.elicit_basis(judged.view("agreed_basis", a["agent_id"]), a, i)],
+        )
+        for i in items
+        if i["tier"] == "agreed"
+        for a in judges
+    ] + [
+        (
+            f"record|{a['agent_id']}|{p}",
+            lambda p=p, a=a, its=its: ag.elicit_record(
+                judged.view("record_check", a["agent_id"]), a, p, its
+            ),
+        )
+        for p, its in sorted(by_patent.items())
+        for a in judges
+    ]
+    results, more = sp._run(jobs, args.workers)
+    failures += more
+    rows = {
+        kind: [r for k in sorted(results) if k.startswith(kind) for r in results[k]]
+        for kind in ("basis|", "record|")
+    }
+    basis, record = pd.DataFrame(rows["basis|"]), pd.DataFrame(rows["record|"])
+    basis.to_parquet(out / "basis.parquet", index=False)
+    record.to_parquet(out / "record.parquet", index=False)
+    usage = sp.usage_summary(root)
+    manifest = _manifest(config, {"measurements": basis}, "agreed-terms") | {
+        "backend": backend,
+        "judges": [a["agent_id"] for a in judges],
+        "judge_effort": args.judge_effort,
+        "units": len(units),
+        "papers": {"prosecution": len(docs), "ipr": len(ipr)},
+        "requests_asked": readers.asked + judged.asked,
+        "requests_served_from_disk": readers.served + judged.served,
+        "failures": len(failures),
+        "usage": json.loads(usage.to_json()) if not usage.empty else {},
+    }
+    (out / "run.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(
+        f"{len(basis)} basis label(s), {len(record)} record check(s); asked "
+        f"{manifest['requests_asked']} new request(s), "
+        f"{manifest['requests_served_from_disk']} from disk."
+    )
+    if failures:
+        pd.DataFrame(failures).to_parquet(out / "failures.parquet", index=False)
+        print(f"{len(failures)} request(s) failed; see {out / 'failures.parquet'}")
+        return 1
+    return 0
+
+
 def cmd_contest_pilot(args: argparse.Namespace) -> int:
     import logging
 
@@ -2261,6 +2499,27 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--offline", action="store_true", help="read stored responses only")
     p.add_argument("--responses", type=Path, help="stored answers (default: OUT/responses)")
     p.set_defaults(func=cmd_mismatch_spans)
+
+    p = sub.add_parser(
+        "agreed-terms",
+        help="Task C: what agreed constructions rest on; a blind check of named terms' records",
+    )
+    p.add_argument("--per-term", type=Path, required=True, help="exports/pilot_per_term_v2.csv")
+    p.add_argument("--spans", type=Path, required=True, help="Task B's claim spans")
+    p.add_argument("--data", type=Path, default=Path("data"), help="the runs' data directory")
+    p.add_argument("--raw", type=Path, default=Path("data/raw"), help="download cache")
+    p.add_argument("--ptab-papers", type=Path, help="parquet of PTAB papers (kind, path)")
+    p.add_argument("--out", type=Path, default=Path("data/agreed"))
+    p.add_argument("--judges", type=int, default=3, help="judges per term")
+    p.add_argument("--excerpts-only", action="store_true", help="read the papers, judge nothing")
+    p.add_argument("--judge-effort", default="medium", help="the judges' effort")
+    p.add_argument("--workers", type=int, default=5, help="concurrent requests")
+    p.add_argument("--max-requests", type=int, help="ask at most this many new requests")
+    p.add_argument("--allow-api", action="store_true", help="let the API backend spend credit")
+    p.add_argument("--dry-run", action="store_true", help="count requests only")
+    p.add_argument("--offline", action="store_true", help="read stored responses only")
+    p.add_argument("--responses", type=Path, help="stored answers (default: OUT/responses)")
+    p.set_defaults(func=cmd_agreed_terms)
 
     p = sub.add_parser(
         "prosecution-pilot",
