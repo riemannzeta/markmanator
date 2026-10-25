@@ -1,0 +1,50 @@
+stage3a: 90 patents, 89 with a named term and an unflagged phrase; tiers {'unflagged': 609, 'disputed': 316, 'agreed': 49}
+
+P3: 15+ mentions, net of length and claim uses [main]: 972 units (365 cases) on 89 patents with both outcomes
+  m_1                  OR   0.89  [0.46, 1.68]  (beta -0.113, p 0.7366)
+  m_2-4                OR   0.77  [0.40, 1.41]  (beta -0.262, p 0.3872)
+  m_5-14               OR   1.12  [0.61, 2.08]  (beta +0.112, p 0.7206)
+  m_15+                OR   1.67  [0.80, 3.41]  (beta +0.515, p 0.1754)
+  log_words            OR   2.63  [1.96, 3.72]  (beta +0.968, p 0.0001)
+  log_k                OR   1.43  [1.09, 1.94]  (beta +0.361, p 0.0086)
+  => P3: OR 1.67 [0.80, 3.41], one-sided p 0.0878
+
+P4: absence, net of length (predicted < 1) [main]: 972 units (365 cases) on 89 patents with both outcomes
+  absent               OR   0.86  [0.53, 1.33]  (beta -0.157, p 0.4926)
+  log_words            OR   2.17  [1.69, 2.86]  (beta +0.776, p 0.0001)
+  => P4: OR 0.86 [0.53, 1.33], one-sided p 0.2464
+
+P8a: nonce word, net of length [main]: 972 units (365 cases) on 89 patents with both outcomes
+  nonce                OR   3.50  [1.65, 9.01]  (beta +1.254, p 0.0008)
+  log_words            OR   2.01  [1.62, 2.55]  (beta +0.696, p 0.0001)
+  => P8a: OR 3.50 [1.65, 9.01], one-sided p 0.0005
+
+Sensitivity: unflagged phrases in base noun chunks only
+
+P3 (noun chunks): 15+ mentions, net of length and claim uses [main]: 568 units (345 cases) on 80 patents with both outcomes
+  m_1                  OR   0.74  [0.30, 1.85]  (beta -0.305, p 0.5146)
+  m_2-4                OR   0.65  [0.25, 1.59]  (beta -0.427, p 0.3406)
+  m_5-14               OR   0.83  [0.38, 1.86]  (beta -0.191, p 0.6478)
+  m_15+                OR   0.88  [0.33, 2.23]  (beta -0.129, p 0.8090)
+  log_words            OR   5.39  [3.61, 9.58]  (beta +1.684, p 0.0001)
+  log_k                OR   1.15  [0.82, 1.73]  (beta +0.138, p 0.4072)
+  => P3 (noun chunks): OR 0.88 [0.33, 2.23], one-sided p 0.5955
+
+P4 (noun chunks): absence, net of length (predicted < 1) [main]: 568 units (345 cases) on 80 patents with both outcomes
+  absent               OR   1.20  [0.62, 2.34]  (beta +0.185, p 0.6156)
+  log_words            OR   5.04  [3.44, 8.18]  (beta +1.618, p 0.0001)
+  => P4 (noun chunks): OR 1.20 [0.62, 2.34], one-sided p 0.6922
+
+P8a (noun chunks): nonce word, net of length [main]: 568 units (345 cases) on 80 patents with both outcomes
+  nonce                OR   0.94  [0.32, 3.87]  (beta -0.058, p 0.9236)
+  log_words            OR   5.31  [3.88, 8.20]  (beta +1.670, p 0.0001)
+  => P8a (noun chunks): OR 0.94 [0.32, 3.87], one-sided p 0.5382
+
+P9: 39 qualifying petitions on 26 patents
+
+P9: IPR petition naming, net of length [main]: 328 units (119 cases) on 26 patents with both outcomes
+  in_cc                OR   3.64  [1.27, 8.09]  (beta +1.293, p 0.0206)
+  log_words            OR   2.27  [1.41, 3.65]  (beta +0.819, p 0.0006)
+  => P9: OR 3.64 [1.27, 8.09], one-sided p 0.0104
+
+Wrote /home/user/markmanator/data/stage3/stage3a.json
