@@ -223,7 +223,7 @@ predictions change to follow the arrows:
   is larger for construction disputes, each against unflagged phrases. P6, the court writes its
   own construction, as in the brief. P7, closeness among named terms (arrow 3b): odds ratio above
   1 for disputed against agreed. P8, nonce words (arrow 12): odds ratio above 1 net of both
-  scores and length. *Proposed, awaiting Michael's call:* P9, IPR petition naming (arrow 8b):
+  scores and length. P9, IPR petition naming (arrow 8b; Michael chose to include it on 2026-10-25):
   odds ratio above 1 for named against unflagged, counting only petitions filed before the
   statement.
 - **Dropped.** The regex definition (old P5): T7 showed it does not measure definitions.
@@ -244,7 +244,7 @@ agent memory cannot inflate them. Regex definitions no longer belong here (T7).
 Any unread pre-cutoff case with a free joint statement on RECAP will serve. Two parts still
 touch a model: extracting the statement's terms (the extractor reads the statement, not the
 ruling), and cutting unflagged phrases, which here comes from spaCy noun chunks instead of a
-model. Target: 60 patents, found by `find-pilot` and counted before any statement is read.
+model. Target: 100 patents (D3 raised it from 60 for power), at least 60, found by `find-pilot` and counted before any statement is read.
 Cost: one extraction request per statement on the Max plan.
 
 **3b, model-read arm (arrows 2b, 3, 3b, 5; P1, P2, P5, P7).** Closeness, validity exposure and

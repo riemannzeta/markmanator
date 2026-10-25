@@ -1,0 +1,116 @@
+# Stage 3b of docs/causal_model_plan.md, registered by D3 (docs/preregistration.md):
+# the model-read arm. Joint claim construction statements or charts filed on or
+# after `test_after` (the scoring model's knowledge cutoff is June 2026), from
+# the four districts of the development set, software patents only, found
+# before D3's collection date. No case may share a docket with the development
+# set, and D3 drops any case that shares a patent with the 219 development
+# patents or whose latest statement predates `test_after`. The documents in
+# data/extension/post_cutoff_statements.csv join only after Michael approves
+# their purchase. The finder reads each document only to count its characters
+# and pull patent numbers by regex. Free RECAP filings only: the finder never
+# buys from PACER.
+# Run: markmanator --config configs/stage3b.yaml find-pilot --section stage3b
+#      --out data/stage3b
+sources:
+  courtlistener:
+    rate_limits: [[14, 60], [150, 3600], [600, 86400]]
+
+stage3b:
+  target_cases: 200          # every eligible case: the search, not the target, ends the run
+  test_after: "2026-07-01"
+  require: [statement]
+  courts: []                 # no undated searches; `recent` alone runs
+  software_cpc: [G06F, G06Q, H04L, G06N]
+  queries:
+    statement: '"joint claim construction"'
+  pages_per_query: 0
+  page_size: 20
+  recent:
+    courts: [txed, txwd, ded, cand]
+    pages_per_query: 10
+  min_text_chars: 2000
+  exclude_dockets:
+    "4170413": development (cand-3:07-cv-05488)
+    "4176685": development (cand-3:09-cv-05386)
+    "4181343": development (cand-3:14-cv-04908)
+    "4179042": development (cand-4:11-cv-06591)
+    "63145079": development (cand-4:22-cv-01490)
+    "4178089": development (cand-5:11-cv-01846)
+    "4178994": development (cand-5:12-cv-00630)
+    "5969014": development (cand-5:14-cv-05344)
+    "7090835": development (cand-5:18-md-02834)
+    "67543924": development (cand-5:23-cv-03264)
+    "69583613": development (cand-5:25-cv-00860)
+    "4219612": development (ded-1:12-cv-00282)
+    "4562812": development (ded-1:13-cv-01835)
+    "4562782": development (ded-1:13-cv-02013)
+    "4220606": development (ded-1:14-cv-00954)
+    "14601715": development (ded-1:18-cv-02024)
+    "15000560": development (ded-1:19-cv-00742)
+    "16331115": development (ded-1:19-cv-01937)
+    "16390359": development (ded-1:19-cv-02032)
+    "16978298": development (ded-1:20-cv-00371)
+    "59774521": development (ded-1:21-cv-00461)
+    "60102352": development (ded-1:21-cv-01119)
+    "60867336": development (ded-1:21-cv-01592)
+    "63247159": development (ded-1:22-cv-00496)
+    "63266317": development (ded-1:22-cv-00535)
+    "63282260": development (ded-1:22-cv-00590)
+    "65417198": development (ded-1:22-cv-01344)
+    "65593011": development (ded-1:22-cv-01378)
+    "66777745": development (ded-1:23-cv-00122)
+    "67645671": development (ded-1:23-cv-00816)
+    "68017875": development (ded-1:23-cv-01323)
+    "4386395": development (txed-2:13-cv-00655)
+    "5277845": development (txed-2:15-cv-00283)
+    "4388954": development (txed-2:16-cv-00543)
+    "8156356": development (txed-2:18-cv-00483)
+    "59171652": development (txed-2:21-cv-00040)
+    "59793573": development (txed-2:21-cv-00111)
+    "59963212": development (txed-2:21-cv-00201)
+    "59978345": development (txed-2:21-cv-00213)
+    "60181310": development (txed-2:21-cv-00310)
+    "61569429": development (txed-2:21-cv-00430)
+    "61631188": development (txed-2:21-cv-00463)
+    "63268064": development (txed-2:22-cv-00125)
+    "63333858": development (txed-2:22-cv-00169)
+    "65638548": development (txed-2:22-cv-00422)
+    "64871030": development (txed-2:22-md-03042)
+    "66983380": development (txed-2:23-cv-00103)
+    "67103667": development (txed-2:23-cv-00129)
+    "67648165": development (txed-2:23-cv-00352)
+    "67757335": development (txed-2:23-cv-00397)
+    "67839388": development (txed-2:23-cv-00449)
+    "67844782": development (txed-2:23-cv-00454)
+    "68127442": development (txed-2:23-cv-00641)
+    "68241614": development (txed-2:24-cv-00093)
+    "68270709": development (txed-2:24-cv-00124)
+    "69016241": development (txed-2:24-cv-00637)
+    "69161107": development (txed-2:24-cv-00752)
+    "70394177": development (txed-2:25-cv-00591)
+    "70736433": development (txed-2:25-cv-00700)
+    "54953636": development (txed-4:21-cv-00091)
+    "60320426": development (txed-4:21-cv-00671)
+    "68122000": development (txed-4:23-cv-01147)
+    "4385877": development (txed-6:12-cv-00543)
+    "69648379": development (txwd-1:25-cv-00236)
+    "72141741": development (txwd-1:26-cv-00081)
+    "16984521": development (txwd-6:20-cv-00194)
+    "17047758": development (txwd-6:20-cv-00272)
+    "17215756": development (txwd-6:20-cv-00456)
+    "17215761": development (txwd-6:20-cv-00461)
+    "17217038": development (txwd-6:20-cv-00473)
+    "17219812": development (txwd-6:20-cv-00487)
+    "17232604": development (txwd-6:20-cv-00507)
+    "17302637": development (txwd-6:20-cv-00578)
+    "17375486": development (txwd-6:20-cv-00666)
+    "17438593": development (txwd-6:20-cv-00725)
+    "59202387": development (txwd-6:21-cv-00128)
+    "59734734": development (txwd-6:21-cv-00261)
+    "59824151": development (txwd-6:21-cv-00366)
+    "59873289": development (txwd-6:21-cv-00453)
+    "59928752": development (txwd-6:21-cv-00520)
+    "60640524": development (txwd-6:21-cv-01050)
+    "61684118": development (txwd-6:22-cv-00001)
+    "69914916": development (txwd-7:25-cv-00184)
+    "70243940": development (txwd-7:25-cv-00222)

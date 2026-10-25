@@ -2,7 +2,7 @@
 
 **Status: registered 2026-10-15.** Michael Frank Martin approved the thresholds as drafted. The plan names the results that would show the approach fails; this document turns each into a test with a threshold. This commit's timestamp is the registration date: it precedes any reading of the pilot's adopted constructions. The claim construction orders were downloaded on 2026-10-14 and read only by a regex for patent numbers.
 
-Deviation D1 (registered 2026-10-18; see Deviations at the end) replaces the definition of the test split, criterion A4, and the commitment on test-split membership. Deviation D2 (registered on the date of its commit) replaces the method the main test scores, the definition of a top-1 match, and the labels, and sets aside the criteria that rest on Bayes factors.
+Deviation D1 (registered 2026-10-18; see Deviations at the end) replaces the definition of the test split, criterion A4, and the commitment on test-split membership. Deviation D2 (registered on the date of its commit) replaces the method the main test scores, the definition of a top-1 match, and the labels, and sets aside the criteria that rest on Bayes factors. Deviation D3 (registered on the date of its commit) adds the term-selection predictions of the causal model (`docs/causal_model_plan.md`, Stage 2) and the fresh data that test them; it leaves A1 to A5 and B1 to B5 as D1 and D2 left them.
 
 λ stays fixed from doctrine (the configuration's default tables) throughout. Outcomes test the model and never train it.
 
@@ -113,3 +113,89 @@ A5 sets a high bar: the district judge's accuracy against the Federal Circuit eq
 - The rule (c) came from the pilot, and the pilot chose it. Held-out cases test it fairly only because it was fixed before they were read.
 - One model family produces forecasts (a) and (b) and the labels. A bias that family shares, for instance toward plain meaning, can raise agreement between forecast and label without any knowledge of the court.
 - If the held-out cases yield labelled terms at the pilot's rate (an estimate: 120 to 150), the main test is likely to detect only gains over the rule of roughly 10 percentage points or more (a rough estimate); a smaller gain may go unseen.
+
+### D3. Term-selection predictions from the causal model
+
+**Status: registered on the date of this commit.** Michael Frank Martin asked for this draft on 2026-10-25, after the Stage 0 and Task C reports were in, and chose the same day to include P9. His merge registers it. It precedes any reading of a statement in either test arm and any purchase from PACER.
+
+**Reason.** Within a patent, the terms parties name for construction are the ones the agents' forecasts place near even odds: on 169 patents new to the dispersion study, closeness separated disputed terms from unflagged claim phrases with an AUC of 0.80 [0.77, 0.83]. Stage 0 (`docs/stage0_results.md`) and Task C (`docs/agreed_terms.md`) tested the causal model of `docs/causal_model_plan.md` on the same 219 patents. They kept the arrows from closeness, validity exposure, mentions and IPR petitions to naming, and dropped the regex definition measure. Every reading behind these results came from a model whose training may include the litigation, and the 8 post-cutoff patents gave an AUC of only 0.51 [0.40, 0.80]. Fresh patents can tell knowledge of a patent from memory of its litigation. D3 fixes the predictions, measures, code and thresholds before either arm is read, and it replaces the term-selection predictions of the 2026-10-22 brief (`docs/next_steps_2026-10-22.md`, Task A).
+
+**Seen before drafting.** Every statement, term, reading, ruling and model output of the 219 development patents: 211 pre-cutoff and 8 post-cutoff patents, 3,084 terms matched to claim spans (993 disputed, 234 agreed, 1,857 unflagged), including D2's held-out cases. The results of Tasks B and C, Stage 0, the dispersion study and its extension. For the 22 dockets in `data/extension/post_cutoff_statements.csv`, only CourtListener's docket entry (court, case name, entry number, date and the clerk's description); none of these documents has been bought or read. Three of the 22 dockets belong to development cases.
+
+**Changes.**
+
+1. **Development set.** The 219 patents and the 84 dockets of the pilot, held-out and extension runs. No development patent or docket enters a test arm.
+
+2. **Arm 3a, model-free.** Cases found by `find-pilot --section stage3a` (`configs/stage3a.yaml`): a free joint claim construction statement or chart from E.D. Tex., W.D. Tex., D. Del. or N.D. Cal., at least one software patent (CPC G06F, G06Q, H04L, G06N), and a latest statement filed before 2026-07-01. A case drops out when it shares a patent with the development set or with arm 3b. The finder reads each document only to count its characters and pull patent numbers by regex. A patent counts once its statement names at least one term matched to its claims and its claims yield at least one unflagged phrase. The finder first lists candidate cases, raising `target_cases` in steps of 20 until the listed cases hold 130 software patents or its searches run out. Only then are statements extracted, in the finder's order, until 100 patents count or the list ends. Extraction runs on the Max plan.
+
+3. **Arm 3b, model-read.** Cases found by `find-pilot --section stage3b` (`configs/stage3b.yaml`) whose latest statement was filed on or after 2026-07-01, after the scoring model's training cutoff, under the same court, software and exclusion rules, plus any document on `data/extension/post_cutoff_statements.csv` that Michael approves buying (19 dockets outside the development set, 25 documents, at most $75). **Collection date: 2026-12-31.** Cases found on or before it form the arm. The test needs 25 patents that count under 2's rule; if the arm falls short, collection continues until the end of each following month in which the minimum is still unmet, and stops on 2027-06-30. The test then runs on what the arm holds, and the write-up reports its power. Any purchase beyond the listed documents needs Michael's approval.
+
+4. **Arm 3c, stakes.** Patents asserted in two or more cases with separate free statements, from the same four courts, excluding the development set and both other arms: at least 20 such patents, found by the same finder before arm 3a's extraction begins. Model-free apart from extraction.
+
+5. **Units and outcomes.** Named terms come from each statement (`extract_statement@0ea94d8d`) and are matched to their claim span by Task B's rule (`contest.overlaps`); terms that match no span leave the tests, and the write-up counts them. Unflagged phrases come from the segmentation of the asserted claims (`contest_terms@502c6be6`, which reads the claim alone), two per disputed term (`sample_unflagged`, seed 20261020), after `contest.normalize`. *Named* means disputed or agreed against unflagged; *disputed* means disputed against agreed among named terms. A disputed term's *dispute type* (validity or construction) comes from the defendant's proposal by Stage 0's second coder (`stage0_measures.py`). The plan proposed spaCy noun chunks for arm 3a's unflagged phrases; D3 keeps the segmentation the development estimates used, so that fresh and development estimates compare, and reports P3, P4 and P8a with noun chunks (`heads.py`'s parser) as a sensitivity.
+
+6. **Measures,** each computed by the fixed code in 9:
+   - **Closeness (U)** and **validity exposure (V).** Five agents (claude-a to claude-e) read each patent's passages and units under both framings (`contest@ae7174ce`, `contest-pilot`), at the model and effort set by `src/markmanator/config/default.yaml` with `configs/dispersion_extension.yaml` at the registering commit, the settings of every development reading. U is minus the absolute mean log-odds of the owner's proposal; V is the mean logit of P(indefinite or § 112(f)). Both are standardized by the development mean and SD (U: −0.804 and 0.537; V: −2.779 and 1.101), so each odds ratio is per development SD.
+   - **Length:** log words in the claim span. **Mentions:** the claim span's mentions in the description and abstract, in bands 0 (the reference), 1, 2–4, 5–14 and 15 or more. **Claim uses:** log(1 + uses in the claims). **Absence:** the span never appears in the specification (`absent_exact`). **Nonce word:** Stage 0's list (`m_nonce`). **Link:** at least 3 of 5 agents find an explicit link to a specification term (`spec_terms@82908957`).
+   - **Petition naming:** the term appears in the claim construction section of an IPR petition on the patent filed before the patent's first joint filing (`ptab_survey.py`, `petition_cc.py`, `ipr_timing.py`'s date rule).
+   - **Memory:** the recall probe without the patent's text (`memory_probe.py`, agent claude-a). Arm 3b's main tests drop every unit that overlaps a term the probe recalls; the write-up also reports them with those units restored.
+   - **P(other):** the five agents' mean probability for "some other construction" in the same readings.
+
+7. **Predictions.** Each model is a conditional logit stratified by patent (Task B's `Block`), on patents with both outcomes. A prediction passes when its one-sided bootstrap p, the share of 10,000 patent resamples in which the coefficient is at or below 0 (at or above 0 for P4, counting the observed sample as one resample), is below its threshold.
+
+   | # | Arm | Outcome | Terms in the model | Passes when | Development estimate |
+   | --- | --- | --- | --- | --- | --- |
+   | P1 | 3b | named | U, V, length | U's odds ratio > 1 | 2.96 |
+   | P2 | 3b | named | U, V, length | V's odds ratio > 1 | 1.89 |
+   | P3 | 3a | named | mention bands, length, claim uses | the 15+ band's odds ratio > 1 | 3.26 |
+   | P4 | 3a | named | absence, length | absence's odds ratio < 1 | 0.49 |
+   | P5 | 3b | disputed of one type against unflagged, both types stacked | U, V, log(1 + mentions), link, length, each by type | V's log odds ratio larger for validity than construction disputes, **and** U's larger for construction than validity disputes | V +1.61, U +0.79 (differences) |
+   | P6 | 3b, ruled terms | the court adopted neither proposal | P(other) | AUC above 0.5 | AUC 0.73 |
+   | P7 | 3b | disputed | U, V, length | U's odds ratio > 1 | 2.11 |
+   | P8a | 3a | named | nonce word, length | the nonce word's odds ratio > 1 | 7.88 |
+   | P8b | 3b | named | nonce word, U, V, length | the nonce word's odds ratio > 1 | 4.44 |
+   | P9 | 3a, patents with a qualifying petition | named | petition naming, length | odds ratio > 1 | 7.70 |
+   | P10 | 3c | see below | | kappa's interval lies more than 0.15 from both 0 and 1 | none |
+
+   Development estimates come from the 211 pre-cutoff development patents (`d3_power.py`), except P6 (the dispersion study's 339 held-out terms), P9 (28 patents, Task C) and P4's sign (Task B reported disputed against unflagged; this is named against unflagged).
+
+   - **Primary family:** P1, P2 and P3, Holm-corrected at 0.05. **Secondary:** every other prediction at one-sided 0.05, uncorrected, and the write-up labels them so. Beside P1 and P2, the write-up reports within-patent AUCs of U and V for named and for disputed terms against unflagged ones, for comparison with the dispersion study; P3, P4 and P8a are also reported on arm 3b.
+   - **P5** passes only when both differences' one-sided p values fall below 0.05.
+   - **P6** uses D2's labels: three coverage judges (`coverage@82613955`) compare the ruling with each proposal, and the court adopted neither when no proposal has at least two judges finding it of the same scope. Terms adopting both proposals drop out. The test runs once, on 2027-06-30, on orders issued by then, and needs at least 10 terms of each kind; otherwise the write-up says it could not run. The interval resamples patents.
+   - **P9** counts only petitions filed before the patent's first joint filing in the case, and runs on the arm's patents that have one.
+   - **P10.** Per patent, the units are the claim phrases (as in 5) of claims asserted in two of its cases; each case marks a unit named when it overlaps a term that case's statement names. Cohen's kappa between the two cases, pooled over patents (a patent with three or more cases contributes its first two by statement date), with a 95% interval from 10,000 patent resamples. The model predicts partial overlap; R2 (stakes alone) predicts kappa near 0, and a specification-only model predicts kappa near 1. P10 fails when the interval lies within 0.15 of either end.
+
+8. **Reading the results.**
+   - **R3 (echo).** P1 tests whether closeness survives on litigation the model cannot remember. If P1 fails while its development estimate stands, the write-up reads the development effect as consistent with memory.
+   - A prediction that fails is described as *contradicted* when its 95% interval excludes the predicted direction, and as *not shown* otherwise.
+   - The write-up reports every registered test, passing or not, with the development estimate beside the fresh one.
+
+9. **Fixed code.** `src/markmanator` at the registering commit and the scripts in `analysis/d3_fixed/`, copied there from the shared folder with their SHA-256 digests in `analysis/d3_fixed/SHA256SUMS`. Before the first statement of an arm is read, a script that computes that arm's tests from these functions is committed to main; it may add loading and paths, but no measure, model or threshold. Every later change to fixed code is a deviation, reported with its date and reason.
+
+**Thresholds.** A simulation (`d3_power.py`, 300 studies per cell) draws fresh arms of n patents from the 211 pre-cutoff development patents, keeps their units and covariates, and draws new outcomes from each patent's own intercept and the development coefficients, at full size and at half size, since development effects measured on data the model may remember can run high. Each study refits the model and passes when the one-sided Wald bound clears 0, at 0.05/3 for the primary family (Bonferroni, which Holm can only beat) and 0.05 for secondary predictions. Power, full effect / half effect:
+
+| Prediction | Arm | 25 patents | 40 | 60 | 100 |
+| --- | --- | --- | --- | --- | --- |
+| P1 closeness | 3b | 1.00 / 0.82 | 1.00 / 0.97 | 1.00 / 1.00 | 1.00 / 1.00 |
+| P2 validity exposure | 3b | 0.85 / 0.37 | 0.98 / 0.60 | 1.00 / 0.77 | 1.00 / 0.95 |
+| P3 15+ mentions | 3a | 0.55 / 0.20 | 0.76 / 0.30 | 0.94 / 0.48 | 0.99 / 0.61 |
+| P4 absence | 3a | 0.71 / 0.34 | 0.90 / 0.43 | 0.96 / 0.56 | 1.00 / 0.72 |
+| P5 dispute type, both | 3b | 0.25 / 0.19 | 0.35 / 0.32 | 0.55 / 0.33 | 0.69 / 0.54 |
+| P7 closeness among named | 3b | 0.75 / 0.34 | 0.92 / 0.43 | 0.99 / 0.61 | 1.00 / 0.85 |
+| P8a nonce word | 3a | 0.53 / 0.32 | 0.81 / 0.49 | 0.94 / 0.65 | 1.00 / 0.88 |
+| P8b nonce word, net of U and V | 3b | 0.34 / 0.18 | 0.52 / 0.30 | 0.73 / 0.47 | 0.90 / 0.61 |
+
+- **Arm 3b's minimum stays at 25 patents.** At 25, P1 passes in 82% of studies even at half its development size, so the test of R3 has power at the minimum. P2 needs about 40 patents at full size and P7 about 40, and the post-cutoff supply may not reach that. P5 has little power at any size the arm can reach (25% at 25 patents); a failure there is weak evidence against arrow 5's split.
+- **Arm 3a's target rises from the plan's 60 patents to 100.** Free statements cost one extraction request each, and at 60 patents P3 at half size passes only 48% of the time. The arm's test runs when 100 patents count or the searches run out, whichever comes first, provided at least 60 count; below 60, the write-up reports the shortfall and the power at the size reached.
+- P6, P9 and P10 have no simulation. P6 depends on how many orders issue by 2027-06-30. P9 rests on the patents with a qualifying petition (28 of 91 development patents with an agreed term had one); its development interval, 3.49 to 21.34 on 28 patents, suggests a real effect of that size would show on a similar count. P10 needs 20 patents by the plan's estimate.
+- The bootstrap tests in 7 are the registered tests; the simulation's Wald bound only approximates them.
+
+**Limits.**
+
+- One model family extracts the terms, segments the claims, reads the passages and labels the rulings. A bias the family shares can move several measures together.
+- P7 to P10 were proposed after their development results were seen, and P4's direction reverses the brief's after Task B. Only the fresh arms test them fairly, and only because D3 fixes them first.
+- Unflagged phrases are a sample of two per disputed term, so the odds ratios compare named terms with sampled claim phrases. They cannot give the share of all claim phrases that parties name.
+- Arm 3b's guard against memory rests on the scoring model's training cutoff. The model can still know each patent's text, which the measures are meant to use; it cannot know a statement filed after the cutoff. The probe in 6 catches only recall the model reports.
+- Arm 3a's measures need no model, but its extraction reads the statement with one, and its segmentation reads the claims with one. Neither sees the specification's readings.
+- Three or four districts supply every arm. A result may not travel to other courts.
+- The power figures assume fresh patents resemble the development patents.
