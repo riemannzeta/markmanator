@@ -74,6 +74,15 @@ could fail on fresh data.
 No model time. Each test adds a measure computed from the grant text or the statements already
 extracted.
 
+**T0, the dispersion result restated (arrows 3, 5, and N against D).** The dispersion study
+reported closeness (AUC 0.80) beside length (0.67), not net of it, and compared disputed terms
+with unflagged ones, which mixes two arrows: being named, and being disputed once named. Refit
+closeness and validity exposure jointly with log length, once for named (disputed or agreed)
+against unflagged and once for disputed against agreed. The model predicts both scores keep a
+clear effect on naming net of length; it predicts nothing yet for disputed against agreed.
+*Falsifier:* either score's odds ratio on naming has an interval that includes 1 once length
+enters. T0 runs first, because D3's P1 and P2 depend on it.
+
 **T1, centrality as a confounder (arrows 1, 8).** Proxies for C: the span (or its head noun)
 appears in the title, in the abstract, in the first independent claim; the number of
 independent claims that use it. Prediction: the proxies predict M and K (arrow 1), and the
@@ -119,7 +128,7 @@ check 50 against the agents' explicit links. Prediction: the regex measure raise
 length and mentions, as the agents' links did (OR 2.82, post hoc). *Falsifier:* its interval
 includes 1. If it passes, Stage 3 can test X without a model.
 
-Family for Holm: T1, T3, T4, T6, T7. T2 and T5 choose between readings and stay outside it.
+Family for Holm: T0, T1, T3, T4, T6, T7. T2 and T5 choose between readings and stay outside it.
 
 ## Stage 1: Task C, reframed (arrows 8 and X → D)
 
@@ -187,7 +196,7 @@ constructions do no better than the rule.
 
 | Stage | Tests | Data | Model time | Money |
 | --- | --- | --- | --- | --- |
-| 0 | T1–T7 | 219 patents already read | none | none |
+| 0 | T0–T7 | 219 patents already read | none | none |
 | 1 | Task C | 255 agreed terms, their patents | about 800 requests | none |
 | 2 | D3 drafted and merged | none new | power simulations only | none |
 | 3a | P3–P5 | about 60 new pre-cutoff patents | extraction only | none |
