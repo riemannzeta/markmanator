@@ -1,12 +1,13 @@
 """D3's registered tests on one arm (docs/preregistration.md, D3, changes 6 to 8).
 
-Usage: python d3_test.py ARM MEASURES_PARQUET ABSENT_SCRIPT STAGE0_SCRIPT OUT_JSON [ARM_DATA_DIR PETITIONS_DIR]
+Usage: python d3_test.py ARM MEASURES_PARQUET ABSENT_SCRIPT STAGE0_SCRIPT OUT_JSON [ARM_DATA_DIR [PETITIONS_DIR]]
 ARM is stage3a or stage3b. MEASURES_PARQUET is the arm's stage0_measures.py
 output (built by run_fixed.py); ABSENT_SCRIPT and STAGE0_SCRIPT are the fixed
 copies in analysis/d3_fixed/, whose conditional logit, resampling and AUC
 code this script reuses unchanged. For arm 3a's P9, ARM_DATA_DIR (the arm's
 finder output, for each patent's first joint filing) and PETITIONS_DIR
-(petition_cc.py's petitions.parquet) are needed. Writes every estimate and
+(petition_cc.py's petitions.parquet) are needed. For arm 3b, ARM_DATA_DIR
+(the arm's pilot_patents.parquet) gives D4's software-only report. Writes every estimate and
 one-sided p to OUT_JSON; when both arms' JSON files exist beside each other
 as stage3a.json and stage3b.json, also prints the Holm test of P1 to P3.
 
@@ -24,6 +25,10 @@ Registered choices, fixed here:
 - P9 counts petitions whose claim construction section was found and that were
   filed before the patent's first joint statement in the arm, as ipr_timing.py
   does, and runs on the patents that have one.
+- D4: arm 3b admits every technology field. P1, P2 and P7 are also reported,
+  with recalled units dropped, on the patents whose first CPC subclass is
+  G06F, G06Q, H04L or G06N (D3's software rule); the main tests use every
+  patent.
 """
 
 # ruff: noqa: F821  (u, model, auc and the rest come from the exec'd stage0.py)
@@ -162,6 +167,19 @@ else:
                 lo, hi = np.percentile(d, [2.5, 97.5])
                 R[f"AUC {col} {key}{suffix}"] = [float(a), float(lo), float(hi)]
                 show_auc(f"{col}, {key} against unflagged{suffix}", a, d)
+    if EXTRA:
+        pats = pd.read_parquet(Path(EXTRA[0]) / "pilot_patents.parquet")
+        first_cpc = pats["cpc"].fillna("").str.split(";").str[0].str.replace(" ", "").str[:4]
+        soft = set(pats.loc[first_cpc.isin(["G06F", "G06Q", "H04L", "G06N"]), "patent_no"].astype(str))
+        sw = main[main["patent_no"].astype(str).isin(soft)]
+        R["software_patents"] = int(sw["patent_no"].nunique())
+        print(f"\nD4, software patents only: {R['software_patents']} patents")
+        test("P1 (software)", sw, "named", ["close_z", "valid_z", "log_words"], "close_z", 3400,
+             label="closeness, software patents")
+        test("P2 (software)", sw, "named", ["close_z", "valid_z", "log_words"], "valid_z", 3400,
+             label="validity exposure, software patents")
+        test("P7 (software)", sw[sw["tier"].isin(["disputed", "agreed"])], "disp", ["close_z", "valid_z", "log_words"],
+             "close_z", 3500, label="closeness, disputed against agreed, software patents")
     print("\nReported beside the arm 3a tests: P3, P4 and P8a on arm 3b")
     model_free(main, " (arm 3b)", 3900)
 

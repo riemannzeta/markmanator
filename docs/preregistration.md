@@ -208,3 +208,19 @@ A5 sets a high bar: the district judge's accuracy against the Federal Circuit eq
 4. **Arm scripts** (change 9) are in `analysis/stage3/` (run order in its README). `run_fixed.py` runs each fixed script unchanged except for its list of sets and the development analysis after its measures. Run on the extension set, it reproduces the development measures on all 659 spans that no earlier set read. `d3_test.py` computes changes 7 and 8. It also fixes two details D3 left open. The noun-chunk sensitivity keeps the unflagged phrases that lie in a spaCy base noun chunk ending in a noun (`np_base`). A coefficient above 10 in absolute value is reported as not estimable (separation).
 
 Michael approved buying the 25 listed post-cutoff documents on 2026-10-25, and `analysis/stage3/buy_post_cutoff.py` bought them through CourtListener's RECAP fetch that day.
+
+### D4. Arm 3b admits every technology field
+
+**Date.** 2026-10-25, before any statement of arm 3b was read.
+
+**Reason.** Under D3's rules, arm 3b's finder admitted 3 cases holding 4 software patents, after the 25 approved documents had been bought. D3 needs 25 patents that count. Four patents in the four months since 2026-07-01 project about 12 by 2027-06-30, short of the minimum. Two of D3's rules shrink the arm without bearing on what it tests. The software rule came from the pilot's design, not from the causal model, whose arrows from closeness and validity exposure to naming make no claim about technology field. The finder also admitted a patent only when a statement named it in full at least twice, a guard against cited art that drops asserted patents named once in a caption and by short form ("the '123 patent") after.
+
+**Changes.** Both apply to arm 3b only; arm 3a and the development estimates keep D3's rules.
+
+1. **Every technology field.** `configs/stage3b.yaml` sets `software_cpc: null`, which `is_software` reads as admitting every CPC subclass.
+2. **One full mention.** `configs/stage3b.yaml` sets `min_full_mentions: 1`: a statement that names a patent once in full admits it, unless the statement keeps using short forms (three or more mentions of one) that none of its full numbers match. Such a statement names its asserted patents only by short form, so its full numbers are cited art, and each needs two full mentions as before. `asserted_patents` in `src/markmanator/ingest/pilot.py` implements both rules; its defaults are unchanged, so every other section, arm 3a's included, finds the same patents. This change to fixed code (D3, change 9) is part of D4.
+3. **Software beside.** `analysis/stage3/d3_test.py`, given arm 3b's finder output, also reports P1, P2 and P7 on the arm's patents whose first CPC subclass is G06F, G06Q, H04L or G06N, with recalled units dropped. These are reported, not tested: the registered tests and the Holm family use every patent in the arm.
+
+**Counts, from the finder's tables alone.** Run with these rules on 2026-10-25, the finder lists 15 cases and 49 patents, none shared with the development set; 8 of the 49 are software patents. The first CPC subclasses run from wireless communication (H04W, 8 patents) through gene assays (C12Q, 6) to building closures (E06B, 6). How many count under D3's change 2 is known only after extraction. The collection date and the monthly extensions of D3's change 3 stand.
+
+**Consequences.** The development estimates and the power table come from software patents. If closeness or validity exposure work differently in other fields, arm 3b tests a broader claim than the development data support, and a failure of P1 could reflect field rather than memory. The software-only estimates beside the main ones show whether the two diverge, though 8 patents give them little precision. The mix of fields also differs between the arms, so a difference between arm 3a's P3, P4 and P8a and the same tests reported on arm 3b may reflect field as well as reading.

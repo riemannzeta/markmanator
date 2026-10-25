@@ -159,6 +159,19 @@ def test_asserted_patents_prefer_short_forms_over_cited_art():
     # No short forms: numbers named twice in full count as asserted.
     plain = "the Asserted Patent, U.S. Patent No. 8,549,339 ... Patent No. 8,549,339; 5,000,001"
     assert asserted_patents(plain) == ["8549339"]
+    # D4's arm 3b: a Texas P.R. 4-3 statement names each asserted patent once.
+    once = "Plaintiff asserts U.S. Patent Nos. 7,120,832 and 7,640,332 ('832 patent)."
+    assert asserted_patents(once) == []
+    assert sorted(asserted_patents(once, min_full=1)) == ["7120832", "7640332"]
+    # Short forms that match no full number mark the full numbers as cited art.
+    art = "the '881 patent ... the '881 patent ... the '881 patent; see U.S. Patent No. 12,115,303."
+    assert asserted_patents(art, min_full=1) == []
+
+
+def test_is_software_none_admits_every_field():
+    assert is_software(["A61K 31/47"], None)
+    assert is_software([], None)
+    assert not is_software([], ["G06F"])
 
 
 def test_paired_dockets_need_both_roles_and_alternate_courts():

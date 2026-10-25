@@ -14,6 +14,8 @@ which set it reads and where it writes.
 - `d3_test.py` computes the registered tests for one arm, and Holm once both arms are in.
 - `buy_post_cutoff.py` bought the 25 approved post-cutoff documents through CourtListener's
   RECAP fetch on 2026-10-25. `dev_dockets.json` lists the 84 development dockets.
+- D4 (`docs/preregistration.md`) widens arm 3b to every technology field and to patents a
+  statement names once in full; `configs/stage3b.yaml` carries both rules.
 
 P6 (rulings, 2027-06-30) and P10 (arm 3c) get their scripts before their data are read.
 
@@ -42,7 +44,8 @@ Every command runs from the repository root under `uv run`, with the registered 
     and `python analysis/stage3/run_fixed.py absent/mismatch_analysis.py stage3b $A/mismatch $A analysis/d3_fixed/absent/absent_terms.py`
 11. `SPACY python analysis/stage3/run_fixed.py causal/heads.py stage3b $D $A src $A/heads.parquet`
 12. `python analysis/stage3/run_fixed.py causal/stage0_measures.py stage3b $D $A $A/pilot_per_term_v2.csv $A/heads.parquet $A`
-13. `python analysis/stage3/d3_test.py stage3b $A/measures.parquet analysis/d3_fixed/absent/absent_terms.py analysis/d3_fixed/causal/stage0.py $D/stage3/stage3b.json`
+13. `python analysis/stage3/d3_test.py stage3b $A/measures.parquet analysis/d3_fixed/absent/absent_terms.py analysis/d3_fixed/causal/stage0.py $D/stage3/stage3b.json $D/stage3b`
+    (the last argument adds D4's software-only report)
 
 **Arm 3a** (`ARM=stage3a`, `A=$D/stage3a/measures`):
 
