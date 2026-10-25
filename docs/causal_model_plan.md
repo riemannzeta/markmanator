@@ -3,13 +3,50 @@
 Drafted 2026-10-25, after Task B and its follow-ups (`docs/absent_terms.md`). Michael asked on
 2026-10-25 for a plan that tests the working causal model arrow by arrow. This plan revises the
 rest of `docs/next_steps_2026-10-22.md`: Task C stays, reframed as a test of two arrows, and
-D3 (Task A) is rebuilt around the model's predictions. Nothing here has been run, and nothing
-is registered until Michael merges a D3 that draws on it. `docs/plan.md` is unchanged; this
-plan can be folded into it once the stages settle.
+D3 (Task A) is rebuilt around the model's predictions. Nothing is registered until Michael
+merges a D3 that draws on it. `docs/plan.md` is unchanged; this plan can be folded into it once
+the stages settle.
+
+**Revised 2026-10-25, after Stages 0 and 1.** Stage 0 (`docs/stage0_results.md`, PR #22) and
+Stage 1 (`docs/agreed_terms.md`, PR #21) have run. Michael approved Stage 0's five proposed
+changes; Stage 1's implications are folded in beside them. The Stage 0 and Stage 1 sections keep
+their predictions as first written, each with a line giving its outcome. The model, the arrow
+table, the rivals, Stage 2, Stage 3 and the cost table carry the revisions, summarized here:
+
+1. **P1 and P2 move to the naming outcome.** Both scores are stated for named (disputed or
+   agreed) against unflagged, net of log length and of each other, the outcome arrows 3 and 5
+   describe. T0 shows both survive that framing (closeness 2.78 [2.34, 3.38], validity exposure
+   1.86 [1.64, 2.15] per SD). Disputed-against-unflagged AUCs stay as secondary reports, for
+   comparison with the dispersion study.
+2. **Arrow 2 is redrawn.** Mentions do not act through closeness (T6: share mediated −0.06
+   [−0.18, 0.05]), so M → U leaves the model and M → N enters directly, perhaps standing for a
+   centrality the proxies miss. X → U stays: closeness carries 38% [15%, 71%] of the explicit-link
+   effect.
+3. **P5 (a regex definition) is dropped.** The plan's regex does not measure definitions (T7: OR
+   1.13 [0.77, 1.67]; about 1 marked sentence in 25 defines the span itself). Testing X on fresh
+   data needs the `mismatch-spans` agents, which makes it model-read, so it moves from Stage 3a
+   to 3b.
+4. **Disputes split by type where the arrows differ.** Validity exposure predicts validity
+   disputes (indefiniteness, § 112(f)) and not construction disputes (T4: 5.64 against 1.10);
+   closeness predicts both, construction disputes more (4.00 against 1.78). P2 names naming, and
+   a secondary prediction names the split. A third of disputes (32%) are validity disputes, and
+   validity exposure separates them from unflagged phrases with AUC 0.92; Phase 5, which
+   forecasts construction rulings, should take that into account.
+5. **K reads as centrality, not stakes.** Uses in unasserted claims carry the claim-use effect
+   (T5: 1.53 [1.30, 1.82] against 1.09 [0.80, 1.50] for asserted claims). Stage 3c's kappa test of
+   stakes is unchanged.
+
+From Stage 1: X → D and the IPR stakes proxy's S → D both fail their tests, and agreements rest
+mostly on nothing in the intrinsic record (68%). The IPR petition proxy instead predicts naming,
+even for petitions filed before the first joint filing (7.70 [3.49, 21.34], post hoc). It enters
+as a model-free measure of N (variable I below) and as a proposed secondary prediction, which
+awaits Michael's call. Stage 0 also found that closeness separates disputed from agreed terms
+(1.82 [1.24, 2.62], post hoc) and that nonce words raise dispute odds net of both scores (4.9
+[1.9, 12.7]); both enter as secondary predictions.
 
 ## The model
 
-Thirteen variables describe a claim term within one patent. Two are latent.
+Sixteen variables describe a claim term within one patent. Two are latent.
 
 | Symbol | Variable | Measure now | Observed? |
 | --- | --- | --- | --- |
@@ -26,35 +63,52 @@ Thirteen variables describe a claim term within one patent. Two are latent.
 | D | Disputed, given named | disputed against agreed | yes |
 | R | Court's ruling | side adopted (D2 labels) | yes |
 | G | Court defaults and earlier constructions | earlier rulings on the same term; the plain-meaning rule | partly |
+| T | Dispute type, given disputed | validity (defendant says indefinite or invokes § 112(f)) or construction, coded from the defendant's proposal (T4) | yes |
+| I | Named in an IPR petition | the span appears in the claim construction section of a petition on the same patent (Task C) | yes, where petitions exist |
+| W | Nonce word | the span holds "module", "unit", "mechanism", "element" or "logic" (T3) | yes |
 
 The arrows, and what supports each now:
 
 | # | Arrow | Claim | Evidence now | Status |
 | --- | --- | --- | --- | --- |
-| 1 | C → M, C → X, C → K | central terms get described, defined and claimed more | none | hypothesis |
-| 2 | M → U, X → U | text to argue from makes the call close | none; mentions and closeness both predict N | hypothesis |
-| 3 | U → N | close calls get named | AUC 0.80 [0.77, 0.83], 169 new patents; 0.74–0.85 by district | supported, pre-cutoff only |
-| 4 | K → N | terms used in many claims get named | follow-up 2, net of mentions | supported, post hoc |
-| 5 | V → N | invalidity targets get named | AUC 0.79 [0.76, 0.83], 169 new patents | supported, pre-cutoff only |
+| 1 | C → M, C → X, C → K | central terms get described, defined and claimed more | T1: title, abstract and independent-claim proxies predict M and K; the first-claim proxy runs the other way, likely a sampling artifact | supported for 3 of 4 proxies, development |
+| 2a | M → N | mentioned terms get named, by a path other than closeness | gradient survives the centrality proxies (T1: 15+ mentions 6.07 [4.15, 8.91] on naming) and closeness (T6); description mentions carry more than summary mentions (T2, narrowly) | supported, mechanism unknown |
+| 2b | X → U | stated definitions make the call close | closeness carries 38% [15%, 71%] of the explicit-link effect (T6) | supported, post hoc |
+| ~~2~~ | ~~M → U~~ | ~~mentions make the call close~~ | T6: share mediated −0.06 [−0.18, 0.05] | **removed** |
+| 3 | U → N | close calls get named | T0: 2.78 [2.34, 3.38] per SD, net of length and V; AUC 0.80 on 169 new patents (disputed vs unflagged); survives lexical markers (T3) | supported, pre-cutoff only |
+| 3b | U → D | close calls, once named, stay disputed | T0: 1.82 [1.24, 2.62] disputed vs agreed, 87 patents | supported, post hoc |
+| 4 | C → K → N | terms the drafter repeats across the claims get named | follow-up 2, net of mentions; T5: unasserted-claim uses carry it | supported, post hoc |
+| 5 | V → N | invalidity targets get named | T0: 1.86 [1.64, 2.15] per SD, net of length and U; runs through validity disputes (T4: 5.64 against 1.10) | supported, pre-cutoff only |
+| 5b | V ↛ D | validity exposure does not decide whether a named term stays disputed | T0: 1.16 [0.88, 1.68] disputed vs agreed | supported (the arrow is absent), post hoc |
 | 6 | V → L → A | invalidity targets run long; long phrases rarely recur verbatim | the 7+ word row; median 5 words disputed against 3 | supported, descriptive |
 | 7 | A ↛ N | absence adds nothing once length is held | OR 0.49 [0.37, 0.64]; nothing added to closeness | supported (the arrow is absent) |
-| 8 | C → N, S → N, S → D | central terms and high-stakes terms get named and fought over | none | hypothesis |
+| 8 | C → N, S → N, S → D | central terms and high-stakes terms get named and fought over | S → D: IPR proxy 1.29 [0.56, 2.83] (Task C); C → N untested directly | S → D not supported; rest hypothesis |
+| 8b | I → N | terms an IPR petition construes get named | Task C: 7.70 [3.49, 21.34] for petitions filed before the first joint filing, 28 patents | supported, post hoc |
 | 9 | N → D → R | what is named and disputed reaches a ruling | by construction of the data | structural |
-| 10 | G → R | courts follow defaults and earlier constructions more than the specification | D2: nothing beat "pick plain meaning"; rebuild: passage evidence at chance; Freeman following Gilstrap | supported, development |
+| 10 | G → R | courts follow defaults and earlier constructions more than the specification | D2: nothing beat "pick plain meaning"; rebuild: passage evidence at chance; Freeman following Gilstrap; Task C: 68% of agreements rest on nothing in the intrinsic record | supported, development |
+| 11 | X ↛ D | the record does not sort named terms into agreed and disputed | Task C: availability 0.95 [0.58, 1.52]; definitions alone 0.56 [0.14, 1.69], 29 terms | supported (the arrow is absent), development |
+| 12 | W → V, W → N | nonce words invite § 112(f) attacks, and get named beyond what V captures | T3: 4.9 [1.9, 12.7] net of U, V and length; most disputed nonce spans are validity disputes | supported, post hoc |
 
 Every supported arrow above rests on data the project has already read. None has met a test it
-could fail on fresh data.
+could fail on fresh data. Stage 0 tested arrows 1 to 5 on that data and Stage 1 tested 8 and
+X → D; the arrows marked post hoc were found, not predicted.
 
 ## Rivals the model must beat
 
 - **R1, lexical vagueness.** Closeness only detects words that sound contestable (terms of
   degree, "configured to", nonce words such as "module"). The specification's content does no
-  work.
+  work. *Stage 0:* rejected as an account of closeness on development data (T3: closeness keeps
+  99% of its log odds ratio with markers in; AUC 0.786 among unmarked spans). Nonce words carry a
+  separate effect (arrow 12).
 - **R2, stakes alone.** Parties name what bears on the accused product. Mentions, definitions and
   claim uses predict naming only because central terms also carry stakes (C → S, not drawn).
+  *Stages 0 and 1:* the centrality proxies leave the mention gradient intact (T1), and asserted
+  claims do not carry the claim-use effect (T5). The IPR petition result (8b) fits R2 as well as
+  the model, since the accused infringer usually files the petition. Stage 3c remains the test.
 - **R3, echo.** The agents remember the litigation, so closeness and validity exposure restate
   the outcome. The memory screen removed recalled terms without changing the result, but only
-  post-cutoff cases rule this out.
+  post-cutoff cases rule this out. *Stage 0:* T0 and T6 hold without the recalled terms; R3 is
+  still open, and only Stage 3b answers it.
 
 ## Ground rules
 
@@ -70,6 +124,10 @@ could fail on fresh data.
   without asking. Any PACER purchase needs Michael's approval first.
 
 ## Stage 0: model-free tests on the 219 patents
+
+**Done 2026-10-25** (`docs/stage0_results.md`, PR #22). T0, T1, T3 and T4 passed; T6 failed for
+the mention gradient (the link part passed) and T7 failed. T2 held on its point estimate, and T5
+chose neither reading as stated. The predictions below stand as first written.
 
 No model time. Each test adds a measure computed from the grant text or the statements already
 extracted.
@@ -132,6 +190,11 @@ Family for Holm: T0, T1, T3, T4, T6, T7. T2 and T5 choose between readings and s
 
 ## Stage 1: Task C, reframed (arrows 8 and X → D)
 
+**Done 2026-10-25** (`docs/agreed_terms.md`, PR #21). Both predictions failed: the record does not
+separate agreed from disputed terms, and the IPR proxy does not raise disputed against agreed
+(1.29 [0.56, 2.83]). The proxy predicts naming instead (arrow 8b). The predictions below stand as
+first written.
+
 Task C runs as the brief describes it, with two additions. First, the model draws X into N
 (definitions invite naming) and asks what X does after naming. The agents' links already hint
 at a small negative arrow into D: agreed terms 23%, disputed 20%. Task C's selection reading
@@ -148,31 +211,44 @@ D3 keeps the brief's form (status, reason, what was seen, changes, thresholds, l
 fixed items (prompts, agents, sampling rule, memory screen, closeness and AUC code by hash). The
 predictions change to follow the arrows:
 
-- **Primary family (Holm).** P1, closeness (arrow 3): within-patent AUC above 0.5. P2, validity
-  exposure (arrow 5): within-patent AUC above 0.5. P3, mention gradient (M → N net of length and
-  claim uses): odds ratio for 15+ mentions above 1.
+- **Primary family (Holm).** All three on naming: named (disputed or agreed) against unflagged,
+  conditional logit stratified by patent, log length in. P1, closeness (arrow 3): odds ratio per
+  SD above 1, net of validity exposure. P2, validity exposure (arrow 5): odds ratio per SD above
+  1, net of closeness. P3, mention gradient (arrow 2a): odds ratio for 15+ mentions above 1, net
+  of length and claim uses. Within-patent AUCs, named and disputed against unflagged, are
+  reported beside P1 and P2 for comparison with the dispersion study.
 - **Secondary.** P4, absence (arrow 7): odds ratio net of length below 1, reported against the
-  brief's original prediction above 1. P5, definition (T7's regex measure): odds ratio above 1.
-  P6, the court writes its own construction, as in the brief.
-- **Conditional on Stage 0.** Any Stage 0 test that fails changes D3 before it is drafted: T3
-  failing demotes P1; T1 failing replaces P3 with a centrality-proxy prediction.
+  brief's original prediction above 1. P5, dispute type (arrows 3 and 5, T4): validity exposure's
+  log odds ratio is larger for validity disputes than for construction disputes, and closeness's
+  is larger for construction disputes, each against unflagged phrases. P6, the court writes its
+  own construction, as in the brief. P7, closeness among named terms (arrow 3b): odds ratio above
+  1 for disputed against agreed. P8, nonce words (arrow 12): odds ratio above 1 net of both
+  scores and length. *Proposed, awaiting Michael's call:* P9, IPR petition naming (arrow 8b):
+  odds ratio above 1 for named against unflagged, counting only petitions filed before the
+  statement.
+- **Dropped.** The regex definition (old P5): T7 showed it does not measure definitions.
+- **Conditions from Stage 0, now settled.** T3 passed, so P1 stays primary; T1 passed, so P3
+  stays.
 - **Power.** Simulate interval widths at 25, 40 and 60 patents for P1 to P3 from the pre-cutoff
-  per-patent effects, and state the minimum sample in D3.
+  per-patent effects, on the naming outcome, and state the minimum sample in D3. P5 and P7 need
+  the type split and the agreed tier, which have fewer units, so state their power separately.
 
 This answers Task B's open question on P4 by keeping it as a secondary prediction in its
 observed direction. Michael's choice on P4 still governs.
 
 ## Stage 3: fresh data
 
-**3a, model-free arm (arrows 4, 6, 7; P3 to P5).** Mentions, regex definitions, claim uses,
-absence, length and the centrality proxies need no model, so agent memory cannot inflate them.
+**3a, model-free arm (arrows 2a, 4, 6, 7, 8b, 12; P3, P4, P8, P9).** Mentions, claim uses,
+absence, length, nonce words, IPR petition naming and the centrality proxies need no model, so
+agent memory cannot inflate them. Regex definitions no longer belong here (T7).
 Any unread pre-cutoff case with a free joint statement on RECAP will serve. Two parts still
 touch a model: extracting the statement's terms (the extractor reads the statement, not the
 ruling), and cutting unflagged phrases, which here comes from spaCy noun chunks instead of a
 model. Target: 60 patents, found by `find-pilot` and counted before any statement is read.
 Cost: one extraction request per statement on the Max plan.
 
-**3b, model-read arm (arrows 3, 5; P1, P2).** Closeness and validity exposure on post-cutoff
+**3b, model-read arm (arrows 2b, 3, 3b, 5; P1, P2, P5, P7).** Closeness, validity exposure and
+the agents' explicit links (`markmanator mismatch-spans`, five agents per span) on post-cutoff
 statements only: the 26 listed documents (at most $78, after Michael approves) plus any found
 before D3's collection date. Minimum 25 patents. This arm alone answers R3.
 
@@ -182,7 +258,8 @@ in several cases with separate statements, the cases name overlapping but differ
 agreement (kappa on spans) clearly above 0 and clearly below 1. R2 predicts kappa near 0; a
 specification-only model predicts near 1. Our set has only 2 such patents, so this arm samples
 serially asserted patents (common in E.D. Tex. and W.D. Tex.), at least 20 with two or more
-statements. *Falsifier:* kappa's interval sits within 0.15 of either end.
+statements. T5 read claim uses as centrality rather than stakes, which leaves this arm as the
+model's only direct test of stakes. *Falsifier:* kappa's interval sits within 0.15 of either end.
 
 ## Stage 4: rulings (arrow 10)
 
@@ -196,19 +273,20 @@ constructions do no better than the rule.
 
 | Stage | Tests | Data | Model time | Money |
 | --- | --- | --- | --- | --- |
-| 0 | T0–T7 | 219 patents already read | none | none |
-| 1 | Task C | 255 agreed terms, their patents | about 800 requests | none |
+| 0 | T0–T7 (done) | 219 patents already read | none | none |
+| 1 | Task C (done) | 255 agreed terms, their patents | 1,642 requests | none |
 | 2 | D3 drafted and merged | none new | power simulations only | none |
-| 3a | P3–P5 | about 60 new pre-cutoff patents | extraction only | none |
-| 3b | P1, P2 | post-cutoff statements | roughly 1,000 requests (estimate) | up to $78, with approval |
+| 3a | P3, P4, P8, P9 | about 60 new pre-cutoff patents | extraction only | none |
+| 3b | P1, P2, P5, P7 | post-cutoff statements | roughly 1,000 requests, plus explicit links (estimate) | up to $78, with approval |
 | 3c | stakes | 20+ serially asserted patents | extraction, contest | none if free on RECAP |
 | 4 | rulings | post-cutoff orders as they arrive | small | none |
 
-Stages 0 and 1 can run in parallel. Each stage ends with a report under `docs/` and a PR.
+Stages 0 and 1 ran in parallel. Each stage ends with a report under `docs/` and a PR. Stage 2 (drafting D3) starts on Michael's word.
 
 ## What the model leaves out
 
 Prosecution history (disclaimer, estoppel) enters only through Task C's P basis, and the
 doctrine of equivalents not at all. Both bear on which terms matter to the accused product, so
 they belong under S. A later version of the model should give them their own nodes once a
-measure exists.
+measure exists. IPR petitions now enter as a measure of N (variable I), not of S, since Task C
+found they predict naming and not dispute.
