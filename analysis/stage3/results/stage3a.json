@@ -1,0 +1,117 @@
+{
+  "arm": "stage3a",
+  "patents": 90,
+  "tiers": {
+    "unflagged": 609,
+    "disputed": 316,
+    "agreed": 49
+  },
+  "patents_counting": 89,
+  "P3": {
+    "or": 1.674133741254068,
+    "ci": [
+      0.8048736630675898,
+      3.4056137363910577
+    ],
+    "p_one_sided": 0.0877912208779122,
+    "cols": [
+      "m_1",
+      "m_2-4",
+      "m_5-14",
+      "m_15+",
+      "log_words",
+      "log_k"
+    ],
+    "predicted": "> 1",
+    "separated": false
+  },
+  "P4": {
+    "or": 0.8551206413220818,
+    "ci": [
+      0.5321274408212646,
+      1.3279388791098903
+    ],
+    "p_one_sided": 0.24637536246375363,
+    "cols": [
+      "absent",
+      "log_words"
+    ],
+    "predicted": "< 1",
+    "separated": false
+  },
+  "P8a": {
+    "or": 3.50345299373202,
+    "ci": [
+      1.646919522307695,
+      9.00664679572105
+    ],
+    "p_one_sided": 0.0004999500049995,
+    "cols": [
+      "nonce",
+      "log_words"
+    ],
+    "predicted": "> 1",
+    "separated": false
+  },
+  "P3 (noun chunks)": {
+    "or": 0.8792395667823099,
+    "ci": [
+      0.3274633308678912,
+      2.2261460859036295
+    ],
+    "p_one_sided": 0.5955404459554045,
+    "cols": [
+      "m_1",
+      "m_2-4",
+      "m_5-14",
+      "m_15+",
+      "log_words",
+      "log_k"
+    ],
+    "predicted": "> 1",
+    "separated": false
+  },
+  "P4 (noun chunks)": {
+    "or": 1.202731231434688,
+    "ci": [
+      0.6187509480570333,
+      2.3430947039384296
+    ],
+    "p_one_sided": 0.6922307769223077,
+    "cols": [
+      "absent",
+      "log_words"
+    ],
+    "predicted": "< 1",
+    "separated": false
+  },
+  "P8a (noun chunks)": {
+    "or": 0.9434190174463656,
+    "ci": [
+      0.32009855540650967,
+      3.8736641919020625
+    ],
+    "p_one_sided": 0.5382461753824618,
+    "cols": [
+      "nonce",
+      "log_words"
+    ],
+    "predicted": "> 1",
+    "separated": false
+  },
+  "P9_patents": 26,
+  "P9": {
+    "or": 3.6440927527081066,
+    "ci": [
+      1.2683468617679257,
+      8.094637892252408
+    ],
+    "p_one_sided": 0.0103989601039896,
+    "cols": [
+      "in_cc",
+      "log_words"
+    ],
+    "predicted": "> 1",
+    "separated": false
+  }
+}

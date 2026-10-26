@@ -1,0 +1,131 @@
+stage3b: 34 patents, 34 with a named term and an unflagged phrase; tiers {'unflagged': 216, 'disputed': 100, 'agreed': 33}
+Units dropped for the memory probe: 0
+
+P1: closeness, net of validity exposure and length [main]: 349 units (133 cases) on 34 patents with both outcomes
+  close_z              OR   2.80  [2.01, 4.14]  (beta +1.030, p 0.0001)
+  valid_z              OR   1.45  [0.97, 2.37]  (beta +0.373, p 0.0710)
+  log_words            OR   0.98  [0.63, 1.43]  (beta -0.025, p 0.9250)
+  => P1: OR 2.80 [2.01, 4.14], one-sided p 0.0001
+
+P2: validity exposure, net of closeness and length [main]: 349 units (133 cases) on 34 patents with both outcomes
+  close_z              OR   2.80  [2.01, 4.14]  (beta +1.030, p 0.0001)
+  valid_z              OR   1.45  [0.97, 2.37]  (beta +0.373, p 0.0710)
+  log_words            OR   0.98  [0.63, 1.43]  (beta -0.025, p 0.9250)
+  => P2: OR 1.45 [0.97, 2.37], one-sided p 0.0356
+
+P7: closeness, disputed against agreed [main]: 88 units (55 cases) on 16 patents with both outcomes
+  close_z              OR   1.82  [0.95, 6.79]  (beta +0.598, p 0.0662)
+  valid_z              OR   1.07  [0.36, 2.99]  (beta +0.070, p 0.8996)
+  log_words            OR   1.12  [0.43, 2.46]  (beta +0.113, p 0.7940)
+  => P7: OR 1.82 [0.95, 6.79], one-sided p 0.0332
+
+P8b: nonce word, net of both scores and length [main]: 349 units (133 cases) on 34 patents with both outcomes
+  nonce                OR   0.20  [0.00, 13293663.56]  (beta -1.599, p 0.2770)
+  close_z              OR   2.84  [2.00, 4.24]  (beta +1.043, p 0.0001)
+  valid_z              OR   1.43  [0.98, 2.47]  (beta +0.360, p 0.0654)
+  log_words            OR   1.02  [0.65, 1.50]  (beta +0.015, p 0.9450)
+  => P8b: OR 0.20 [0.00, 13293663.56], one-sided p 0.8615
+
+P5: dispute type, stacked [main]: 430 units (100 cases) on 34 patents with both outcomes
+  close_z|val          OR   4.95  [1.22, 530499005747425616864082060672054626005497153212260612950983797241782926700086059597824.00]  (beta +1.598, p 0.0368)
+  valid_z|val          OR  11.93  [3.87, 6279456816764904734680802973187720204724710606644302994952370960465920.00]  (beta +2.479, p 0.0008)
+  log_m|val            OR   6.45  [2.87, 7409301235845465672388351277854686449084765418924045453927044087906283652406607985359257304612848976003072.00]  (beta +1.864, p 0.0176)
+  linked|val           OR   0.02  [0.00, 0.11]  (beta -3.707, p 0.0040)
+  log_words|val        OR   2.58  [0.60, 63631794634732212800831266208743083708671819319796859884535808.00]  (beta +0.946, p 0.1492)
+  close_z|con          OR   4.96  [3.18, 13.25]  (beta +1.602, p 0.0001)
+  valid_z|con          OR   0.67  [0.26, 1.26]  (beta -0.406, p 0.2008)
+  log_m|con            OR   1.48  [0.96, 2.26]  (beta +0.392, p 0.0768)
+  linked|con           OR   0.61  [0.10, 2.86]  (beta -0.487, p 0.5150)
+  log_words|con        OR   1.74  [0.91, 3.02]  (beta +0.551, p 0.0860)
+  => P5 V: log OR difference +2.885 [+1.778, +161.114], one-sided p 0.0004
+  => P5 U: log OR difference +0.004 [-197.682, +1.571], one-sided p 0.6301
+  close_z, named against unflagged             AUC 0.755 [0.696, 0.817]
+  valid_z, named against unflagged             AUC 0.719 [0.671, 0.763]
+  close_z, disputed against unflagged          AUC 0.776 [0.720, 0.846]
+  valid_z, disputed against unflagged          AUC 0.745 [0.698, 0.793]
+
+P1 (recalled restored): closeness, net of validity exposure and length [main]: 349 units (133 cases) on 34 patents with both outcomes
+  close_z              OR   2.80  [2.01, 4.14]  (beta +1.030, p 0.0001)
+  valid_z              OR   1.45  [0.97, 2.37]  (beta +0.373, p 0.0710)
+  log_words            OR   0.98  [0.63, 1.43]  (beta -0.025, p 0.9250)
+  => P1 (recalled restored): OR 2.80 [2.01, 4.14], one-sided p 0.0001
+
+P2 (recalled restored): validity exposure, net of closeness and length [main]: 349 units (133 cases) on 34 patents with both outcomes
+  close_z              OR   2.80  [2.01, 4.14]  (beta +1.030, p 0.0001)
+  valid_z              OR   1.45  [0.97, 2.37]  (beta +0.373, p 0.0710)
+  log_words            OR   0.98  [0.63, 1.43]  (beta -0.025, p 0.9250)
+  => P2 (recalled restored): OR 1.45 [0.97, 2.37], one-sided p 0.0356
+
+P7 (recalled restored): closeness, disputed against agreed [main]: 88 units (55 cases) on 16 patents with both outcomes
+  close_z              OR   1.82  [0.95, 6.79]  (beta +0.598, p 0.0662)
+  valid_z              OR   1.07  [0.36, 2.99]  (beta +0.070, p 0.8996)
+  log_words            OR   1.12  [0.43, 2.46]  (beta +0.113, p 0.7940)
+  => P7 (recalled restored): OR 1.82 [0.95, 6.79], one-sided p 0.0332
+
+P8b (recalled restored): nonce word, net of both scores and length [main]: 349 units (133 cases) on 34 patents with both outcomes
+  nonce                OR   0.20  [0.00, 13293663.56]  (beta -1.599, p 0.2770)
+  close_z              OR   2.84  [2.00, 4.24]  (beta +1.043, p 0.0001)
+  valid_z              OR   1.43  [0.98, 2.47]  (beta +0.360, p 0.0654)
+  log_words            OR   1.02  [0.65, 1.50]  (beta +0.015, p 0.9450)
+  => P8b (recalled restored): OR 0.20 [0.00, 13293663.56], one-sided p 0.8615
+
+P5 (recalled restored): dispute type, stacked [main]: 430 units (100 cases) on 34 patents with both outcomes
+  close_z|val          OR   4.95  [1.22, 530499005747425616864082060672054626005497153212260612950983797241782926700086059597824.00]  (beta +1.598, p 0.0368)
+  valid_z|val          OR  11.93  [3.87, 6279456816764904734680802973187720204724710606644302994952370960465920.00]  (beta +2.479, p 0.0008)
+  log_m|val            OR   6.45  [2.87, 7409301235845465672388351277854686449084765418924045453927044087906283652406607985359257304612848976003072.00]  (beta +1.864, p 0.0176)
+  linked|val           OR   0.02  [0.00, 0.11]  (beta -3.707, p 0.0040)
+  log_words|val        OR   2.58  [0.60, 63631794634732212800831266208743083708671819319796859884535808.00]  (beta +0.946, p 0.1492)
+  close_z|con          OR   4.96  [3.18, 13.25]  (beta +1.602, p 0.0001)
+  valid_z|con          OR   0.67  [0.26, 1.26]  (beta -0.406, p 0.2008)
+  log_m|con            OR   1.48  [0.96, 2.26]  (beta +0.392, p 0.0768)
+  linked|con           OR   0.61  [0.10, 2.86]  (beta -0.487, p 0.5150)
+  log_words|con        OR   1.74  [0.91, 3.02]  (beta +0.551, p 0.0860)
+  => P5 (recalled restored) V: log OR difference +2.885 [+1.778, +161.114], one-sided p 0.0004
+  => P5 (recalled restored) U: log OR difference +0.004 [-197.682, +1.571], one-sided p 0.6301
+  close_z, named against unflagged (recalled restored) AUC 0.755 [0.696, 0.817]
+  valid_z, named against unflagged (recalled restored) AUC 0.719 [0.671, 0.763]
+  close_z, disputed against unflagged (recalled restored) AUC 0.776 [0.720, 0.846]
+  valid_z, disputed against unflagged (recalled restored) AUC 0.745 [0.698, 0.793]
+
+D4, software patents only: 8 patents
+
+P1 (software): closeness, software patents [main]: 80 units (26 cases) on 8 patents with both outcomes
+  close_z              OR   2.06  [0.00, 7684045674884093817774931968.00]  (beta +0.724, p 0.2732)
+  valid_z              OR   3.40  [1.58, 141258956260898844510969870200569482498321799143484250187789921899661562828430494756483412093042688.00]  (beta +1.225, p 0.0064)
+  log_words            OR   1.16  [0.00, 356903808259336.81]  (beta +0.151, p 0.6092)
+  => P1 (software): OR 2.06 [0.00, 7684045674884093817774931968.00], one-sided p 0.1367
+
+P2 (software): validity exposure, software patents [main]: 80 units (26 cases) on 8 patents with both outcomes
+  close_z              OR   2.06  [0.00, 7684045674884093817774931968.00]  (beta +0.724, p 0.2732)
+  valid_z              OR   3.40  [1.58, 141258956260898844510969870200569482498321799143484250187789921899661562828430494756483412093042688.00]  (beta +1.225, p 0.0064)
+  log_words            OR   1.16  [0.00, 356903808259336.81]  (beta +0.151, p 0.6092)
+  => P2 (software): OR 3.40 [1.58, 141258956260898844510969870200569482498321799143484250187789921899661562828430494756483412093042688.00], one-sided p 0.0033
+  => P7 (software): not run, no patent with both outcomes
+
+Reported beside the arm 3a tests: P3, P4 and P8a on arm 3b
+
+P3 (arm 3b): 15+ mentions, net of length and claim uses [main]: 349 units (133 cases) on 34 patents with both outcomes
+  m_1                  OR   1.38  [0.58, 3.38]  (beta +0.325, p 0.4766)
+  m_2-4                OR   0.59  [0.20, 1.49]  (beta -0.527, p 0.2548)
+  m_5-14               OR   0.78  [0.27, 2.05]  (beta -0.252, p 0.6382)
+  m_15+                OR   3.39  [1.19, 8.22]  (beta +1.220, p 0.0250)
+  log_words            OR   2.56  [1.69, 4.05]  (beta +0.941, p 0.0002)
+  log_k                OR   1.88  [1.36, 2.78]  (beta +0.629, p 0.0001)
+  => P3 (arm 3b): OR 3.39 [1.19, 8.22], one-sided p 0.0126
+
+P4 (arm 3b): absence, net of length (predicted < 1) [main]: 349 units (133 cases) on 34 patents with both outcomes
+  absent               OR   0.66  [0.32, 1.34]  (beta -0.418, p 0.2484)
+  log_words            OR   1.81  [1.23, 2.66]  (beta +0.594, p 0.0032)
+  => P4 (arm 3b): OR 0.66 [0.32, 1.34], one-sided p 0.1243
+
+P8a (arm 3b): nonce word, net of length [main]: 349 units (133 cases) on 34 patents with both outcomes
+  nonce                OR   0.23  [0.00, 11479332.73]  (beta -1.472, p 0.2092)
+  log_words            OR   1.64  [1.12, 2.28]  (beta +0.495, p 0.0140)
+  => P8a (arm 3b): OR 0.23 [0.00, 11479332.73], one-sided p 0.8954
+
+Wrote /home/user/markmanator/data/stage3/stage3b.json
+
+Primary family, Holm at 0.05:
+  P1: one-sided p 0.0001 against 0.0167: passes
+  P2: one-sided p 0.0356 against 0.0250: does not pass
+  P3: one-sided p 0.0878 against 0.0500: does not pass

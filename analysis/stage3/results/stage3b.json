@@ -1,0 +1,296 @@
+{
+  "arm": "stage3b",
+  "patents": 34,
+  "tiers": {
+    "unflagged": 216,
+    "disputed": 100,
+    "agreed": 33
+  },
+  "patents_counting": 34,
+  "dropped_recalled": 0,
+  "P1": {
+    "or": 2.8015277843411166,
+    "ci": [
+      2.006899352469753,
+      4.138388366317697
+    ],
+    "p_one_sided": 9.999000099990002e-05,
+    "cols": [
+      "close_z",
+      "valid_z",
+      "log_words"
+    ],
+    "predicted": "> 1",
+    "separated": false
+  },
+  "P2": {
+    "or": 1.4518648266912486,
+    "ci": [
+      0.966931994499348,
+      2.369596304487044
+    ],
+    "p_one_sided": 0.035596440355964404,
+    "cols": [
+      "close_z",
+      "valid_z",
+      "log_words"
+    ],
+    "predicted": "> 1",
+    "separated": false
+  },
+  "P7": {
+    "or": 1.8181292020268325,
+    "ci": [
+      0.9512534589220165,
+      6.787483239365431
+    ],
+    "p_one_sided": 0.0331966803319668,
+    "cols": [
+      "close_z",
+      "valid_z",
+      "log_words"
+    ],
+    "predicted": "> 1",
+    "separated": false
+  },
+  "P8b": {
+    "or": 0.20210957007686245,
+    "ci": [
+      4.560298655256618e-12,
+      13293663.558644561
+    ],
+    "p_one_sided": 0.8615138486151385,
+    "cols": [
+      "nonce",
+      "close_z",
+      "valid_z",
+      "log_words"
+    ],
+    "predicted": "> 1",
+    "separated": false
+  },
+  "P5": {
+    "V": {
+      "diff": 2.884585003756666,
+      "ci": [
+        1.7779375433227438,
+        161.11413271780094
+      ],
+      "p_one_sided": 0.00039996000399960006
+    },
+    "U": {
+      "diff": 0.0036803698802541085,
+      "ci": [
+        -197.6824978567661,
+        1.5706175363919674
+      ],
+      "p_one_sided": 0.6301369863013698
+    },
+    "passes": false
+  },
+  "AUC close_z named": [
+    0.755008347245409,
+    0.695919424163919,
+    0.8169410813894522
+  ],
+  "AUC valid_z named": [
+    0.7186978297161937,
+    0.6706757523367011,
+    0.7634678387541322
+  ],
+  "AUC close_z disputed": [
+    0.7760303687635575,
+    0.7204240897693915,
+    0.8461563307493539
+  ],
+  "AUC valid_z disputed": [
+    0.7445770065075922,
+    0.6977520897597775,
+    0.7928186661404893
+  ],
+  "P1 (recalled restored)": {
+    "or": 2.8015277843411166,
+    "ci": [
+      2.006899352469753,
+      4.138388366317697
+    ],
+    "p_one_sided": 9.999000099990002e-05,
+    "cols": [
+      "close_z",
+      "valid_z",
+      "log_words"
+    ],
+    "predicted": "> 1",
+    "separated": false
+  },
+  "P2 (recalled restored)": {
+    "or": 1.4518648266912486,
+    "ci": [
+      0.966931994499348,
+      2.369596304487044
+    ],
+    "p_one_sided": 0.035596440355964404,
+    "cols": [
+      "close_z",
+      "valid_z",
+      "log_words"
+    ],
+    "predicted": "> 1",
+    "separated": false
+  },
+  "P7 (recalled restored)": {
+    "or": 1.8181292020268325,
+    "ci": [
+      0.9512534589220165,
+      6.787483239365431
+    ],
+    "p_one_sided": 0.0331966803319668,
+    "cols": [
+      "close_z",
+      "valid_z",
+      "log_words"
+    ],
+    "predicted": "> 1",
+    "separated": false
+  },
+  "P8b (recalled restored)": {
+    "or": 0.20210957007686245,
+    "ci": [
+      4.560298655256618e-12,
+      13293663.558644561
+    ],
+    "p_one_sided": 0.8615138486151385,
+    "cols": [
+      "nonce",
+      "close_z",
+      "valid_z",
+      "log_words"
+    ],
+    "predicted": "> 1",
+    "separated": false
+  },
+  "P5 (recalled restored)": {
+    "V": {
+      "diff": 2.884585003756666,
+      "ci": [
+        1.7779375433227438,
+        161.11413271780094
+      ],
+      "p_one_sided": 0.00039996000399960006
+    },
+    "U": {
+      "diff": 0.0036803698802541085,
+      "ci": [
+        -197.6824978567661,
+        1.5706175363919674
+      ],
+      "p_one_sided": 0.6301369863013698
+    },
+    "passes": false
+  },
+  "AUC close_z named (recalled restored)": [
+    0.755008347245409,
+    0.695919424163919,
+    0.8169410813894522
+  ],
+  "AUC valid_z named (recalled restored)": [
+    0.7186978297161937,
+    0.6706757523367011,
+    0.7634678387541322
+  ],
+  "AUC close_z disputed (recalled restored)": [
+    0.7760303687635575,
+    0.7204240897693915,
+    0.8461563307493539
+  ],
+  "AUC valid_z disputed (recalled restored)": [
+    0.7445770065075922,
+    0.6977520897597775,
+    0.7928186661404893
+  ],
+  "software_patents": 8,
+  "P1 (software)": {
+    "or": 2.061747207592321,
+    "ci": [
+      1.1751546721402339e-14,
+      7.684045674884094e+27
+    ],
+    "p_one_sided": 0.1366863313668633,
+    "cols": [
+      "close_z",
+      "valid_z",
+      "log_words"
+    ],
+    "predicted": "> 1",
+    "separated": false
+  },
+  "P2 (software)": {
+    "or": 3.402545337906075,
+    "ci": [
+      1.5787089697517582,
+      1.4125895626089884e+98
+    ],
+    "p_one_sided": 0.0032996700329967,
+    "cols": [
+      "close_z",
+      "valid_z",
+      "log_words"
+    ],
+    "predicted": "> 1",
+    "separated": false
+  },
+  "P7 (software)": {
+    "not_run": "no patent with both outcomes",
+    "cols": [
+      "close_z",
+      "valid_z",
+      "log_words"
+    ]
+  },
+  "P3 (arm 3b)": {
+    "or": 3.3871173073906493,
+    "ci": [
+      1.190485553795698,
+      8.2231964318122
+    ],
+    "p_one_sided": 0.012598740125987402,
+    "cols": [
+      "m_1",
+      "m_2-4",
+      "m_5-14",
+      "m_15+",
+      "log_words",
+      "log_k"
+    ],
+    "predicted": "> 1",
+    "separated": false
+  },
+  "P4 (arm 3b)": {
+    "or": 0.6585808215322941,
+    "ci": [
+      0.3213399889050639,
+      1.3361921904041596
+    ],
+    "p_one_sided": 0.12428757124287572,
+    "cols": [
+      "absent",
+      "log_words"
+    ],
+    "predicted": "< 1",
+    "separated": false
+  },
+  "P8a (arm 3b)": {
+    "or": 0.2294449927076772,
+    "ci": [
+      2.2834801241707333e-09,
+      11479332.728604898
+    ],
+    "p_one_sided": 0.8954104589541045,
+    "cols": [
+      "nonce",
+      "log_words"
+    ],
+    "predicted": "> 1",
+    "separated": false
+  }
+}

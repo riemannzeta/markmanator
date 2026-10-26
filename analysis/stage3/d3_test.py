@@ -66,6 +66,12 @@ def one_sided(d, below=False):
 
 
 def test(key, df, y, cols, target, seed, below=False, label=""):
+    # A conditional logit needs a patent with both outcomes; a small subset may have none.
+    both = df.groupby("patent_no")[y].agg(["min", "max"])
+    if not (both["min"] < both["max"]).any():
+        R[key] = {"not_run": "no patent with both outcomes", "cols": cols}
+        print(f"  => {key}: not run, no patent with both outcomes")
+        return
     beta, draws = model(df, y, cols, f"{key}: {label}", seed, main=True)
     d = draws[target]
     lo, hi = np.percentile(d, [2.5, 97.5])
