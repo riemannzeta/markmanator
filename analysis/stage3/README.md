@@ -17,7 +17,14 @@ which set it reads and where it writes.
 - D4 (`docs/preregistration.md`) widens arm 3b to every technology field and to patents a
   statement names once in full; `configs/stage3b.yaml` carries both rules.
 
-P6 (rulings, 2027-06-30) and P10 (arm 3c) get their scripts before their data are read.
+- `find_3c.py` (arm 3c) runs the finder's searches and screening on every docket, keeps cases
+  whose patents an earlier case already holds, applies `arm_cases.py`'s exclusions, and pairs each
+  serially asserted patent's first two cases with separate statements. `configs/stage3c.yaml`
+  carries its rules.
+- `p10_test.py` (arm 3c) computes P10, the cross-case kappa, with its registered choices in the
+  docstring. It was merged to main before any arm 3c statement was read.
+
+P6 (rulings, 2027-06-30) gets its script before its data are read.
 
 ## Run order
 
@@ -60,3 +67,11 @@ Every command runs from the repository root under `uv run`, with the registered 
 6. Petitions: `python analysis/d3_fixed/agreed/ptab_survey.py $A/pilot_per_term_v2.csv $D/stage3a/ptab`,
    then `python analysis/d3_fixed/agreed/petition_cc.py $D/stage3a/ptab $A/absent_terms.parquet $A/items.parquet $D/stage3a/ptab`.
 7. `python analysis/stage3/d3_test.py stage3a $A/measures.parquet analysis/d3_fixed/absent/absent_terms.py analysis/d3_fixed/causal/stage0.py $D/stage3/stage3a.json $D/stage3a $D/stage3a/ptab`
+
+**Arm 3c** (`ARM=stage3c`, `C=$D/stage3c`):
+
+1. `python analysis/stage3/find_3c.py configs/stage3c.yaml $D/raw $D /mnt/project-files/markmanator/exports/pilot_per_term_v2.csv`
+   (reads no statement's terms; writes `$C/pairs.parquet` and the cases to extract).
+2. Steps 2 and 3 as for 3b, with `$C` (statements are first read here).
+3. `python analysis/stage3/segment_arm.py configs/dispersion_extension.yaml $C $C/plan $D/raw $C/contest`
+4. `python analysis/stage3/p10_test.py $C $C/plan $C/contest/phrases.parquet $D/raw $D/stage3/stage3c.json`
