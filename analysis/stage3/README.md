@@ -75,3 +75,8 @@ Every command runs from the repository root under `uv run`, with the registered 
 2. Steps 2 and 3 as for 3b, with `$C` (statements are first read here).
 3. `python analysis/stage3/segment_arm.py configs/dispersion_extension.yaml $C $C/plan $D/raw $C/contest`
 4. `python analysis/stage3/p10_test.py $C $C/plan $C/contest/phrases.parquet $D/raw $D/stage3/stage3c.json`
+
+D5 widens the finder: after step 1, run `python analysis/stage3/find_3c_wide.py` with the same
+arguments (it adds pairs and keeps step 1's tables as `*_d3.parquet`), then steps 2 to 4 again.
+Extraction and segmentation reuse the first run's cached responses (unpack
+`$C/contest/responses.tar.gz` first).

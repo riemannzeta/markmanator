@@ -10,6 +10,7 @@
 # Free RECAP filings only: the finder never buys from PACER.
 # Run: python analysis/stage3/find_3c.py configs/stage3c.yaml RAW DATA_ROOT
 #      exports/pilot_per_term_v2.csv
+# then (D5) python analysis/stage3/find_3c_wide.py with the same arguments.
 sources:
   courtlistener:
     rate_limits: [[14, 60], [150, 3600], [600, 86400]]
@@ -29,6 +30,11 @@ stage3c:
     pages_per_query: 10
   min_text_chars: 2000
   same_statement: 0.5        # word 5-gram Jaccard at or above which two statements are one
+  wide:                      # D5: one search per patent of an eligible case not yet paired
+    query: '"joint claim construction"'
+    courts: "txed txwd ded cand"
+    pages: 1
+    page_size: 20
   exclude_dockets:
     "4170413": development (cand-3:07-cv-05488)
     "4176685": development (cand-3:09-cv-05386)
