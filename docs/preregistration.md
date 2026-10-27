@@ -235,7 +235,7 @@ Michael approved buying the 25 listed post-cutoff documents on 2026-10-25, and `
 
 **Reason.** Arm 3c's finder reused arm 3a's and 3b's searches, which return the first 25 pages of "joint claim construction" filings in each court. A patent's second case appears only if its statement falls in those pages. The finder listed 28 patents; on 19 of them one case named no disputed term the plan could score, so the test ran on 9 (`docs/stage3c_results.md`). P10 needs 20, and arm 3c is the causal model's only direct test of stakes.
 
-**Seen before drafting.** Every statement, term and result of arm 3c's first run: 31 cases, 28 pairs, kappa 0.24 [−0.06, 0.55] on 9 patents. The wider finder's tables, which read no term: COUNTS.
+**Seen before drafting.** Every statement, term and result of arm 3c's first run: 31 cases, 28 pairs, kappa 0.24 [−0.06, 0.55] on 9 patents. The wider finder's tables, which read no term. Its 586 searches, run 2026-10-26 and 2026-10-27, returned one docket the first run had not screened (IpLearn v. Blackboard, D. Del.). Ten patents outside the first run's pairs are asserted in two eligible cases, and one of them has separate statements: RE39,942, in IpLearn v. Blackboard and IpLearn v. Ultimate Software (D. Del.). The other nine fail the separateness tests. The arm therefore holds 29 pairs, and at most 10 patents can reach the test, short of D3's 20 whatever the new statements show. The free RECAP supply, not the search, limits the arm.
 
 **Changes.**
 

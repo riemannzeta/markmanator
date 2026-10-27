@@ -1,0 +1,16 @@
+{
+  "command": "find_3c_wide.py",
+  "created": "2026-10-27T17:28:17+00:00",
+  "config_hash": "08a403207b5e5fe4",
+  "seed_patents": 586,
+  "searches_failed": [],
+  "courtlistener_requests": 68,
+  "uspto_requests": 0,
+  "new_dockets_screened": 1,
+  "new_cases_found": 1,
+  "new_cases_eligible": 1,
+  "new_patents_in_two_or_more_cases": 10,
+  "new_pairs": 1,
+  "pairs_total": 29,
+  "cases_to_extract": 2
+}
