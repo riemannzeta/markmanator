@@ -19,7 +19,10 @@ still have a joint statement that only PACER sells. This script:
 A patent becomes a candidate when an eligible free case and a new docket with
 a statement, or two new dockets with statements, assert it and no docket entry
 of either cites the other's docket number. Writes DATA_ROOT/stage3c/pacer_price/
-(dockets.parquet, statements.parquet, candidates.parquet, run.json). Reads no
+(dockets.parquet, statements.parquet, candidates.parquet, buy_plan.parquet,
+run.json). Since one statement per docket suffices and several candidates
+share a docket, buy_plan.parquet lists each docket (or docket pair) once with
+the one document to buy, ranked by cost per patent. Reads no
 statement's text.
 """
 
@@ -162,15 +165,42 @@ for n in seeds:
                                      for r in order.head(need).itertuples()))})
 cands = pd.DataFrame(cands, columns=["patent_no", "free_cases", "new_dockets", "cost_to_pair", "documents_to_pair"])
 
+
+# 5. One statement per docket suffices; dockets shared by several candidates are bought once.
+def pick(docs):
+    """The document to buy: a statement before a chart before a brief, never an appendix, then the cheapest."""
+    lab = docs["label"].str.lower()
+    rank = (lab.str.contains("appendix|exhibit") * 3 + ~lab.str.contains("statement") * 1
+            + ~lab.str.contains("statement|chart") * 1)
+    return docs.assign(rank=rank).sort_values(["rank", "price"]).iloc[0]
+
+
+cid = dict(zip(with_stmt["court"] + "-" + with_stmt["docket_number"].astype(str), with_stmt["docket_id"], strict=True))
+cands["buy"] = [r.new_dockets.split(";")[0] if r.free_cases else ";".join(r.new_dockets.split(";")[:2])
+                for r in cands.itertuples()]
+plan_rows = []
+for key, g in cands.groupby("buy"):
+    chosen = [pick(stmts[(stmts["docket_id"] == cid[k]) & ~stmts["available"]]) for k in key.split(";")]
+    plan_rows.append({"buy": key, "patents": len(g), "patent_nos": ";".join(g["patent_no"]),
+                      "free_cases": ";".join(sorted(set(";".join(g["free_cases"]).split(";")))),
+                      "doc_ids": ";".join(c["doc_id"] for c in chosen), "labels": " | ".join(c["label"][:120] for c in chosen),
+                      "cost": float(sum(c["price"] for c in chosen))})
+buy = pd.DataFrame(plan_rows)
+buy = buy.assign(per_patent=buy["cost"] / buy["patents"]).sort_values(["per_patent", "patents"], ascending=[True, False])
+buy["cumulative_patents"], buy["cumulative_cost"] = buy["patents"].cumsum(), buy["cost"].cumsum()
+
 dockets.to_parquet(OUT / "dockets.parquet", index=False)
 stmts.to_parquet(OUT / "statements.parquet", index=False)
 cands.to_parquet(OUT / "candidates.parquet", index=False)
+buy.to_parquet(OUT / "buy_plan.parquet", index=False)
 run = {"command": "price_3c_pacer.py", "created": datetime.now(UTC).isoformat(timespec="seconds"),
        "seed_patents": len(seeds), "courtlistener_requests": cl.api.requests_made,
        "new_dockets_naming_a_seed": int(len(keep)), "of_them_with_a_statement": int(len(with_stmt)),
-       "candidate_patents": int(len(cands)), "documents_to_pair_all": int(cands["documents_to_pair"].sum()),
-       "cost_to_pair_all": round(float(cands["cost_to_pair"].sum()), 2)}
+       "candidate_patents": int(len(cands)),
+       "dockets_to_buy": int(buy["buy"].str.split(";").explode().nunique()),
+       "cost_one_statement_per_docket": round(float(buy["cost"].sum()), 2),
+       "unpriced_statements_at_cap": int((~stmts["available"] & stmts["page_count"].isna()).sum())}
 (OUT / "run.json").write_text(json.dumps(run, indent=2) + "\n")
 pd.set_option("display.width", 220)
-print(cands.sort_values("cost_to_pair").to_string(index=False))
+print(buy.drop(columns=["patent_nos", "labels"]).to_string(index=False))
 print(json.dumps(run, indent=2))
