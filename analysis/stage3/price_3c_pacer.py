@@ -84,32 +84,37 @@ excluded = {str(k) for s in ("pilot", "stage3c") for k in (config[s].get("exclud
 seen = set(screen["docket_id"].astype(str)) | excluded
 
 # 1-2. Dockets that name a seed patent in a filing RECAP holds.
-hits = {}
-try:
-    for i in range(0, len(seeds), BATCH):
-        group = seeds[i : i + BATCH]
-        for d in search("(" + " OR ".join(fmt(n) for n in group) + ")", PAGES):
-            did = str(d["docket_id"])
-            if did in seen:
-                continue
-            named = set()
-            for doc in d.get("recap_documents", []):
-                if doc.get("filepath_local"):
-                    try:
-                        named |= set(fp.patent_numbers(fp.pdf_text(cl.download(doc["filepath_local"]))))
-                    except httpx.HTTPStatusError:  # a few RECAP paths are missing from the bucket
-                        continue
-            h = hits.setdefault(did, {"docket_id": did, "court": d["court_id"], "docket_number": d["docketNumber"],
-                                      "case_name": re.sub(r"<[^>]+>", "", d["caseName"]).strip(), "named": set()})
-            h["named"] |= named
-except BudgetExhausted as exc:
-    sys.exit(f"Stopped in the patent searches: {exc}. Rerun; cached searches are free.")
-dockets = pd.DataFrame(hits.values())
-dockets["seeds"] = [";".join(sorted(n & set(seeds))) for n in dockets["named"]]
-dockets["excluded_patents"] = [";".join(sorted(n & (dev | taken))) for n in dockets["named"]]
-dockets["named"] = [";".join(sorted(n)) for n in dockets["named"]]
+STEP1 = OUT / "dockets.parquet"
+if STEP1.exists():  # step 1 parses many PDFs; a restart reuses its table
+    dockets = pd.read_parquet(STEP1)
+else:
+    hits = {}
+    try:
+        for i in range(0, len(seeds), BATCH):
+            group = seeds[i : i + BATCH]
+            for d in search("(" + " OR ".join(fmt(n) for n in group) + ")", PAGES):
+                did = str(d["docket_id"])
+                if did in seen:
+                    continue
+                named = set()
+                for doc in d.get("recap_documents", []):
+                    if doc.get("filepath_local"):
+                        try:
+                            named |= set(fp.patent_numbers(fp.pdf_text(cl.download(doc["filepath_local"]))))
+                        except httpx.HTTPStatusError:  # a few RECAP paths are missing from the bucket
+                            continue
+                h = hits.setdefault(did, {"docket_id": did, "court": d["court_id"], "docket_number": d["docketNumber"],
+                                          "case_name": re.sub(r"<[^>]+>", "", d["caseName"]).strip(), "named": set()})
+                h["named"] |= named
+    except BudgetExhausted as exc:
+        sys.exit(f"Stopped in the patent searches: {exc}. Rerun; cached searches are free.")
+    dockets = pd.DataFrame(hits.values())
+    dockets["seeds"] = [";".join(sorted(n & set(seeds))) for n in dockets["named"]]
+    dockets["excluded_patents"] = [";".join(sorted(n & (dev | taken))) for n in dockets["named"]]
+    dockets["named"] = [";".join(sorted(n)) for n in dockets["named"]]
 keep = dockets[(dockets["seeds"] != "") & (dockets["excluded_patents"] == "")]
-dockets.to_parquet(OUT / "dockets.parquet", index=False)
+if not STEP1.exists():
+    dockets.to_parquet(STEP1, index=False)
 print(f"{len(dockets)} new dockets name a seed patent in a free filing; {len(keep)} kept", flush=True)
 
 # 3. Each kept docket's joint statements, free or not.
