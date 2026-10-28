@@ -109,6 +109,8 @@ dockets["seeds"] = [";".join(sorted(n & set(seeds))) for n in dockets["named"]]
 dockets["excluded_patents"] = [";".join(sorted(n & (dev | taken))) for n in dockets["named"]]
 dockets["named"] = [";".join(sorted(n)) for n in dockets["named"]]
 keep = dockets[(dockets["seeds"] != "") & (dockets["excluded_patents"] == "")]
+dockets.to_parquet(OUT / "dockets.parquet", index=False)
+print(f"{len(dockets)} new dockets name a seed patent in a free filing; {len(keep)} kept", flush=True)
 
 # 3. Each kept docket's joint statements, free or not.
 rows = []
