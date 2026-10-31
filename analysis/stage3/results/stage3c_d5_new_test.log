@@ -1,0 +1,26 @@
+P10, arm 3c: 10 patents (32 pairs; dropped {'a case asserts no planned claim on the patent': 22}), 474 units
+  kappa 0.481 [0.263, 0.648] -> passes (below D3's minimum of 20 patents)
+  agreement 0.745; named by case 1 0.451, case 2 0.420; cells {'both': 146, 'first_only': 68, 'second_only': 53, 'neither': 207}; undefined resamples 0
+  pair_resampling: kappa 0.481 [0.223, 0.644] on 10 patents
+  disputed_only: kappa 0.503 [0.299, 0.704] on 10 patents
+  either_claims: kappa 0.262 [0.042, 0.427] on 26 patents
+  ded: kappa 0.331 [0.082, 0.551] on 3 patents
+  txed: kappa 0.481 [0.212, 0.613] on 5 patents
+  txwd: kappa 0.596 [0.245, 0.769] on 2 patents
+patent_no  units                                        reason court                                  pair  both  first_only  second_only  neither  kappa  names_1  names_2  names_1_on_no_unit  names_2_on_no_unit
+  RE39942      0 a case asserts no planned claim on the patent   NaN                                   NaN   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN
+ 10033465      0 a case asserts no planned claim on the patent   NaN                                   NaN   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN
+ 10270535      0 a case asserts no planned claim on the patent   NaN                                   NaN   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN
+ 10461866      0 a case asserts no planned claim on the patent   NaN                                   NaN   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN
+ 10584890      0 a case asserts no planned claim on the patent   NaN                                   NaN   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN
+ 10873906     71                                                txwd txwd-6:21-cv-01225|txwd-1:23-cv-00747   5.0         0.0         20.0     46.0  0.245      2.0      4.0                 0.0                 0.0
+ 11012934      0 a case asserts no planned claim on the patent   NaN                                   NaN   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN
+ 11122504      0 a case asserts no planned claim on the patent   NaN                                   NaN   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN
+ 11285129     32                                                 ded   ded-1:23-cv-00152|ded-1:23-cv-00153  32.0         0.0          0.0      0.0    NaN      3.0      4.0                 0.0                 1.0
+  6936999     85                                                txed txed-2:05-cv-00463|txwd-6:21-cv-00655  37.0        12.0          8.0     28.0  0.525     25.0     18.0                 4.0                 1.0
+  6949916     18                                                txed txed-2:05-cv-00463|txwd-6:21-cv-00655   3.0         2.0          1.0     12.0  0.557     11.0     10.0                 9.0                 8.0
+  7000125     38                                                txed txed-2:05-cv-00463|txwd-6:21-cv-00655  13.0         6.0          0.0     19.0  0.684     11.0     10.0                 2.0                 4.0
+  7049798      0 a case asserts no planned claim on the patent   NaN                                   NaN   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN
+  7151802      0 a case asserts no planned claim on the patent   NaN                                   NaN   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN
+  7191123      0 a case asserts no planned claim on the patent   NaN                                   NaN   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN
+  7260521      0 a case asserts no planned claim o
