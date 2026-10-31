@@ -36,7 +36,7 @@ arm 3a (1.67 [0.80, 3.41], p 0.088). Both intervals include 1, so neither is con
 | P8a nonce word | 3a | 3.50 [1.65, 9.01] | 0.0005 | passes | 7.88 |
 | P8b nonce word, net of U and V | 3b | not estimable | 0.862 | not shown | 4.44 |
 | P9 IPR petition naming | 3a (26 patents) | 3.64 [1.27, 8.09] | 0.010 | passes | 7.70 |
-| P10 stakes kappa | 3c (9 patents) | 0.24 [−0.06, 0.55] | | not shown; below D3's minimum of 20 (`docs/stage3c_results.md`) | none |
+| P10 stakes kappa | 3c (19 patents, D5) | 0.38 [0.16, 0.57] | | interval passes, but one patent below D3's minimum of 20, so not shown as registered (`docs/stage3c_results.md`) | none |
 
 "n.e." marks an interval bound that runs off to infinity, because some resamples separate the
 outcomes. P7's 95% interval touches 0.95 while its one-sided p is 0.033: the test is one-sided at 5%,

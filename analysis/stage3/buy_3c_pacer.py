@@ -44,8 +44,11 @@ def log(row):
 
 
 def get(path, **params):
-    time.sleep(4.5)  # Tier 2 allows 15 requests a minute
-    r = cl.get(path, params=params)
+    for attempt in range(5):
+        time.sleep(4.5 * (attempt + 1))  # Tier 2 allows 15 requests a minute
+        r = cl.get(path, params=params)
+        if r.status_code < 500:  # CourtListener sometimes answers 502 while a fetch runs
+            break
     r.raise_for_status()
     return r.json()
 
@@ -60,9 +63,11 @@ def fetch(kind, rd):
     r = cl.post("recap-fetch/", data={"request_type": kind, "recap_document": rd, **LOGIN})
     r.raise_for_status()
     q = r.json()
-    for _ in range(90):
+    for i in range(90):
         if q.get("status") in (2, 3):
             break
+        if kind == 2 and i % 3 == 2 and get(f"recap-documents/{rd}/").get("filepath_local"):
+            break  # the PDF arrived although the fetch record still says queued or retrying
         time.sleep(10)
         q = get(f"recap-fetch/{q['id']}/")
     return q
@@ -82,10 +87,17 @@ spent = sum(json.loads(line).get("price", 0) for line in open(LOG)) if os.path.e
 def buy(row, doc, why):
     global spent
     rd = str(doc["id"])
+    if rd in done:
+        return
     if doc.get("is_available") or doc.get("filepath_local"):
         print(f"  free already: {row.court} {row.docket_number} rd {rd}")
-        return
-    if rd in done:
+        if GO:  # logged so that pair_3c_pacer.py reads it with the bought documents
+            done.add(rd)
+            log({"docket": str(row.docket_id), "court": row.court, "docket_number": row.docket_number,
+                 "rank": int(row.rank), "entry": int(row.entry_number), "attachment": doc.get("attachment_number"),
+                 "rd": rd, "kind": "pdf", "why": why + ", free before purchase", "status": None, "message": "",
+                 "page_count": doc.get("page_count"), "price": 0.0, "filepath_local": doc.get("filepath_local") or "",
+                 "description": doc.get("description") or "", "short_description": doc.get("short_description") or ""})
         return
     if spent + price(doc) > BUDGET:
         print(f"  budget: not buying {row.court} {row.docket_number} rd {rd} (spent ${spent:.2f})")

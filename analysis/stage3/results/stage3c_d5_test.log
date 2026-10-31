@@ -1,0 +1,45 @@
+P10, arm 3c: 19 patents (60 pairs; dropped {'a case asserts no planned claim on the patent': 41}), 915 units
+  kappa 0.376 [0.157, 0.566] -> passes (below D3's minimum of 20 patents)
+  agreement 0.703; named by case 1 0.388, case 2 0.395; cells {'both': 222, 'first_only': 133, 'second_only': 139, 'neither': 421}; undefined resamples 0
+  pair_resampling: kappa 0.376 [0.127, 0.565] on 19 patents
+  disputed_only: kappa 0.390 [0.205, 0.569] on 19 patents
+  either_claims: kappa 0.143 [-0.008, 0.288] on 48 patents
+  ded: kappa 0.425 [0.124, 0.714] on 5 patents
+  txed: kappa 0.219 [-0.146, 0.553] on 8 patents
+  txwd: kappa 0.505 [0.223, 0.735] on 6 patents
+patent_no court                                  pair  units  both  first_only  second_only  neither  kappa  names_1  names_2  names_1_on_no_unit  names_2_on_no_unit                                        reason
+ 10405457  txwd txwd-6:22-cv-00050|txwd-6:24-cv-00166     58  13.0        27.0          3.0     15.0  0.116     21.0      5.0                 2.0                 0.0                                              
+ 10844697  txwd txwd-6:21-cv-00085|txwd-6:21-cv-00349     44  10.0         0.0          8.0     26.0  0.596      5.0      8.0                 0.0                 1.0                                              
+ 10880721   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+ 10959956   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+ 10966931   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+ 11058667   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+ 11077079   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+ 11147782   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+  6922728   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+  7233790   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+  7332277  txwd  txwd-6:20-cv-00972|ded-1:20-cv-01644     25   6.0         0.0          5.0     14.0  0.573      1.0      8.0                 0.0                 2.0                                              
+  7620327  txed txed-2:16-cv-01302|cand-4:17-cv-05920     43  11.0         0.0          5.0     27.0  0.734      5.0      5.0                 1.0                 0.0                                              
+  7727720   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+  8819120  txwd txwd-6:21-cv-00051|txwd-6:21-cv-00050     78   7.0         0.0          5.0     66.0  0.703      2.0      4.0                 0.0                 0.0                                              
+  8860337   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+  8870410   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+  8870413   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+  9369081  txed txed-2:22-cv-00423|txed-2:22-cv-00424     40  10.0        27.0          1.0      2.0 -0.013     18.0      6.0                 4.0                 2.0                                              
+  9375478   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+  9729918   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+  9744209   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+  9744239   ded   ded-1:18-cv-00823|ded-1:18-cv-02032     47   6.0         6.0          6.0     29.0  0.329      3.0      3.0                 0.0                 0.0                                              
+  9750785   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+  9912983   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+  9937223   ded   ded-1:18-cv-00823|ded-1:18-cv-02032     52   7.0         5.0          5.0     35.0  0.458      3.0      3.0                 0.0                 0.0                                              
+  9941830   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+  9942798   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+  RE43633  txed txed-2:16-cv-00773|cand-4:19-cv-00001     54   6.0         0.0         48.0      0.0  0.000      1.0     26.0                 0.0                 2.0                                              
+  RE39942   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+ 10033465   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+ 10270535   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+ 10461866   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+ 10584890   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      NaN      NaN                 NaN                 NaN a case asserts no planned claim on the patent
+ 10873906  txwd txwd-6:21-cv-01225|txwd-1:23-cv-00747     71   5.0         0.0         20.0     46.0  0.245      2.0      4.0                 0.0                 0.0                                              
+ 11012934   NaN                                   NaN      0   NaN         NaN          NaN      NaN    NaN      N
