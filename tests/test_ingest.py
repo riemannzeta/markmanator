@@ -271,3 +271,21 @@ def test_extension_searches_post_cutoff_statements_in_three_courts():
     recent = [(court, params) for court, _, _, params in searches if params]
     assert sorted(court for court, _ in recent) == ["ded", "txed", "txwd"]
     assert {p["entry_date_filed_after"] for _, p in recent} == {"2026-07-01"}
+
+
+def test_harvest_skips_non_pacer_documents(tmp_path, monkeypatch):
+    """Supreme Court records in RECAP search have null ids; they must not become doc_id "None"."""
+    monkeypatch.setenv("COURTLISTENER_API_KEY", "secret")
+    pacer = {"id": 7, "description": "JOINT CLAIM CONSTRUCTION STATEMENT", "filepath_local": "a.pdf"}
+    scotus = {"id": None, "uid": "scotus_1255630", "description": "JOINT CLAIM CONSTRUCTION STATEMENT",
+              "filepath_local": "b.pdf"}
+    docket = {"docket_id": 1, "court_id": "scotus", "caseName": "X v. Y", "docketNumber": "1",
+              "recap_documents": [pacer, scotus, dict(scotus, uid="scotus_2", filepath_local="c.pdf")]}
+
+    def handler(request):
+        return httpx.Response(200, json={"results": [docket], "next": None})
+
+    config = load_config()
+    cl = CourtListener(config, tmp_path, transport=httpx.MockTransport(handler))
+    docs = pilot.harvest(cl, config)
+    assert set(docs["doc_id"]) <= {"7"}

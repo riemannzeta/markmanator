@@ -176,6 +176,8 @@ def harvest(cl: CourtListener, config: Config, section: str = "pilot") -> pd.Dat
         )
         for d in dockets:
             for doc in d.get("recap_documents", []):
+                if doc.get("id") is None:
+                    continue  # not a PACER filing (Supreme Court records from Dec 2026)
                 role = classify(doc)
                 if role is None or not doc.get("filepath_local"):
                     continue
@@ -384,7 +386,7 @@ def construction_filings(
             if not page.get("next"):
                 break
         for doc in hits:
-            if doc.get("filepath_local"):
+            if doc.get("id") is not None and doc.get("filepath_local"):
                 rows.append(
                     {
                         "case_id": case.case_id,
