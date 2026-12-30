@@ -3,6 +3,8 @@ name = "markmanator"
 version = "0.1.0"
 description = "Ranks competing claim constructions by Bayesian updating, with honest measures of how far the ranking can be trusted."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     { name = "Michael Frank Martin", email = "mfmartin@gmail.com" }
 ]

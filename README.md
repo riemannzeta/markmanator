@@ -8,7 +8,17 @@ log O_post = log O_ord + Σ_k λ_k log B_k
 
 Drafters move B; courts set λ. The pipeline stores every Bayes factor before applying any λ, so each doctrinal regime reweights the same evidence without re-querying models. Probabilities mean "predicted odds under stated doctrinal weights," conditional on the listed candidates. The tool is a research instrument, not a litigation oracle.
 
-The full design is in [docs/plan.md](docs/plan.md). Gate reports are in [docs/phase0_gate.md](docs/phase0_gate.md), [docs/phase1_gate.md](docs/phase1_gate.md), [docs/phase2_gate.md](docs/phase2_gate.md), [docs/phase3_gate.md](docs/phase3_gate.md), and [docs/phase4_gate.md](docs/phase4_gate.md), and the registered falsification criteria are in [docs/preregistration.md](docs/preregistration.md).
+The original design is in [docs/plan.md](docs/plan.md). Gate reports are in [docs/phase0_gate.md](docs/phase0_gate.md), [docs/phase1_gate.md](docs/phase1_gate.md), [docs/phase2_gate.md](docs/phase2_gate.md), [docs/phase3_gate.md](docs/phase3_gate.md), and [docs/phase4_gate.md](docs/phase4_gate.md), and the registered falsification criteria are in [docs/preregistration.md](docs/preregistration.md).
+
+## Status and findings
+
+The project is a research record as much as a tool. Each phase ended at a gate fixed in advance, and the falsification criteria and later deviations (D1 to D5) were registered in [docs/preregistration.md](docs/preregistration.md) before the data that tested them were read; each registration's date is its commit's date. The main results so far:
+
+- **The scoring core does not beat a simple rule.** After Phase 4 the scoring core was rebuilt. On the pilot, passage-by-passage evidence picked the court's side at chance, which tripped the rebuild's first falsifier ([docs/rebuild_steps_3_5.md](docs/rebuild_steps_3_5.md)). On held-out cases (D2), neither the stated prior nor a whole-patent forecast beat the rule "pick the plain-meaning proposal, else the plaintiff's," which matched the court on 151 of 172 terms ([docs/d2_heldout.md](docs/d2_heldout.md)).
+- **Close calls get litigated.** Within a patent, the terms parties dispute read to the model as closer calls than other claim phrases (within-patent AUC 0.76 to 0.80), and the effect held on patents litigated after the model's training cutoff ([docs/dispersion_extension_results.md](docs/dispersion_extension_results.md), [docs/stage3_results.md](docs/stage3_results.md)).
+- **Departures from the rule.** When courts reject a plain-meaning proposal, they usually find the narrower meaning in the specification as a whole; express definitions separate those departures most sharply ([docs/rule_departures_results.md](docs/rule_departures_results.md)).
+
+The other reports in `docs/` cover the dispute model ([docs/causal_model_plan.md](docs/causal_model_plan.md), [docs/stage0_results.md](docs/stage0_results.md)), absent and agreed terms, and the cross-case agreement test ([docs/stage3c_results.md](docs/stage3c_results.md)).
 
 ## Quick start
 
@@ -48,7 +58,7 @@ The demo's term shows the point of the sweep. Ordinary meaning favors the broad 
 
 With `--config configs/max_plan.yaml`, the commands that ask Claude go through Claude Code's headless mode on a Claude plan's usage limits instead of the API. Claude Code signs in with the token that `claude setup-token` prints, read from `MARKMANATOR_CLAUDE_CODE_OAUTH_TOKEN`, and runs with a clean environment so no API key reaches it. `backend-check` tests whether this backend answers as the API did before anything else runs on it.
 
-Every command accepts `--config overlay.yaml`, which overrides the packaged defaults; the resolved configuration's hash goes into each `run.json`. The packaged CourtListener limits are a free account's; `configs/courtlistener_tier2.yaml` raises them to the project's Tier 2 membership, so pass it to `find-pilot`, `parse-pilot`, and other commands that call CourtListener.
+Every command accepts `--config overlay.yaml`, which overrides the packaged defaults; the resolved configuration's hash goes into each `run.json`. The packaged CourtListener limits are a free account's; `configs/courtlistener_tier2.yaml` raises them to a Tier 2 membership's, so pass it to `find-pilot`, `parse-pilot`, and other commands that call CourtListener.
 
 ## Pipeline status
 
@@ -61,7 +71,7 @@ Every command accepts `--config overlay.yaml`, which overrides the packaged defa
 | 5. Score | `scoring/` | Elicitation backend (Claude, structured outputs, prompt caching) for priors and Bayes factors, through the API or Claude Code; pilot runner with a resumable response store (Phase 2); likelihood backend dropped |
 | 6. Aggregate | `aggregate/` | Per-channel scores, regimes, normalization, λ sweep, exact determinacy |
 | 7. Diagnose | `diagnostics/` | Dispersion, paraphrase stability against a same-prompt replicate, loop coherence, channel disagreement, SNR (Phase 3); bifurcation in Phase 4 |
-| 8. Validate | — | Phase 5 |
+| 8. Validate | `validate/`, `analysis/` | Held-out test of rival forecasts (D2) and the registered arms of D3 to D5; the full Phase 5 run waits on a scoring core that beats the plain-meaning rule |
 
 ## How aggregation works
 
@@ -73,6 +83,10 @@ The posterior is a softmax of log prior + Σ\_k λ\_k s\_k(m). Because log poste
 
 `src/markmanator/config/default.yaml` holds the channels, the λ table for each regime, the ordinal constraints, and every threshold in the plan. Constraints use `>` to order two channels, `~` to tie them, and `=` to pin a channel to a number.
 
-## Data hygiene
+## Data and reproducibility
 
-Court documents name private parties and witnesses. `data/` is git-ignored, and reports should cite case and term only.
+Court documents name private parties and witnesses, so `data/` is git-ignored and the repository holds no filings, grant texts or model responses. Reports cite case and term only; `analysis/stage3/results/` keeps the registered arms' summary statistics, and the purchase lists name dockets by number.
+
+To rebuild the data, set `COURTLISTENER_API_KEY` and `USPTO_ODP_API_KEY` and run the ingest commands above; CourtListener's free tier is enough for the pilot but slow for the larger sets. Some analysis scripts under `analysis/` and some configs still read the original working folder (`/mnt/project-files/markmanator/`); point those paths at your own `data/` copy. The scripts in `analysis/d3_fixed/` are frozen by D3 and must match `SHA256SUMS`, so change their paths only in a copy.
+
+Links to `claude.ai` pages in the reports and pull requests point to private working notes and will not open for other readers.
